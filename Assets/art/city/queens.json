@@ -1,0 +1,175 @@
+{
+ "id": "queens",
+ "ai_generated": true,
+ "generated": "2026-11-29",
+ "reference": {
+  "title": "Roosevelt-avenue-queens-nyc cars driving-under-elevated-railway-line 1980s.jpg",
+  "licence": "CC0",
+  "original_url": "https://upload.wikimedia.org/wikipedia/commons/4/48/Roosevelt-avenue-queens-nyc_cars_driving-under-elevated-railway-line_1980s.jpg",
+  "description_page": "https://commons.wikimedia.org/wiki/File:Roosevelt-avenue-queens-nyc_cars_driving-under-elevated-railway-line_1980s.jpg"
+ },
+ "model": "qwen_image_edit_2509_fp8 + Lightning 8-step",
+ "prompt": "Repaint this photo as hand-painted background art for a late-1980s point-and-click adventure game: night time, rain-wet streets reflecting street lights, moody blue and amber palette, visible painterly brush strokes, slightly simplified shapes. Keep the same place, buildings and composition. Remove every sign, letter, number, logo, poster, graffiti and licence plate: replace them with blank walls, plain panels or unlit glass. Remove all people from the foreground. Frame it from street level directly beneath the elevated subway: the dark steel girders, rivets and cross-beams of the overhead track fill the whole top half of the picture, rows of steel columns line the street, and street light falls through the gaps in the track onto the wet road and the cars.",
+ "seed": 7593705,
+ "output": "centre-cropped to 960x544, downscaled to 480x272 (Lanczos)",
+ "workflow_api": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "qwen-image-edit/qwen_image_edit_2509_fp8_e4m3fn.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "2": {
+   "class_type": "LoraLoaderModelOnly",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "lora_name": "qwen-image-edit-lightning/Qwen-Image-Edit-2509-Lightning-8steps-V1.0-bf16.safetensors",
+    "strength_model": 1
+   }
+  },
+  "3": {
+   "class_type": "ModelSamplingAuraFlow",
+   "inputs": {
+    "model": [
+     "2",
+     0
+    ],
+    "shift": 3
+   }
+  },
+  "4": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen/qwen_2.5_vl_7b_fp8_scaled.safetensors",
+    "type": "qwen_image"
+   }
+  },
+  "5": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "qwen-image/qwen_image_vae.safetensors"
+   }
+  },
+  "6": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "streetdeal-ref-queens-queens-ref.png"
+   }
+  },
+  "7": {
+   "class_type": "ImageScaleToTotalPixels",
+   "inputs": {
+    "image": [
+     "6",
+     0
+    ],
+    "upscale_method": "lanczos",
+    "megapixels": 1,
+    "resolution_steps": 16
+   }
+  },
+  "8": {
+   "class_type": "TextEncodeQwenImageEditPlus",
+   "inputs": {
+    "clip": [
+     "4",
+     0
+    ],
+    "prompt": "Repaint this photo as hand-painted background art for a late-1980s point-and-click adventure game: night time, rain-wet streets reflecting street lights, moody blue and amber palette, visible painterly brush strokes, slightly simplified shapes. Keep the same place, buildings and composition. Remove every sign, letter, number, logo, poster, graffiti and licence plate: replace them with blank walls, plain panels or unlit glass. Remove all people from the foreground. Frame it from street level directly beneath the elevated subway: the dark steel girders, rivets and cross-beams of the overhead track fill the whole top half of the picture, rows of steel columns line the street, and street light falls through the gaps in the track onto the wet road and the cars.",
+    "vae": [
+     "5",
+     0
+    ],
+    "image1": [
+     "7",
+     0
+    ]
+   }
+  },
+  "9": {
+   "class_type": "TextEncodeQwenImageEditPlus",
+   "inputs": {
+    "clip": [
+     "4",
+     0
+    ],
+    "prompt": "",
+    "vae": [
+     "5",
+     0
+    ],
+    "image1": [
+     "7",
+     0
+    ]
+   }
+  },
+  "10": {
+   "class_type": "VAEEncode",
+   "inputs": {
+    "pixels": [
+     "7",
+     0
+    ],
+    "vae": [
+     "5",
+     0
+    ]
+   }
+  },
+  "11": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "3",
+     0
+    ],
+    "positive": [
+     "8",
+     0
+    ],
+    "negative": [
+     "9",
+     0
+    ],
+    "latent_image": [
+     "10",
+     0
+    ],
+    "seed": 7593705,
+    "steps": 8,
+    "cfg": 1,
+    "sampler_name": "euler",
+    "scheduler": "simple",
+    "denoise": 1
+   }
+  },
+  "12": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "11",
+     0
+    ],
+    "vae": [
+     "5",
+     0
+    ]
+   }
+  },
+  "13": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "12",
+     0
+    ],
+    "filename_prefix": "streetdeal-city"
+   }
+  }
+ }
+}

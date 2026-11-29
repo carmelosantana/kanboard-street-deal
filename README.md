@@ -13,3 +13,7 @@ The Desk bundles three fonts under the SIL Open Font License 1.1. Each folder in
 | Silkscreen (Regular, Bold) | The Silkscreen Project Authors | https://github.com/googlefonts/silkscreen |
 | Pixelify Sans (variable, shipped as `PixelifySans-Regular.ttf`) | The Pixelify Sans Project Authors | https://github.com/eifetx/Pixelify-Sans |
 | VT323 | The VT323 Project Authors | https://github.com/phoikoi/VT323 |
+
+### City scenes
+
+`Assets/art/city/*.png` are AI-generated: each is a public-domain or CC0 photograph from Wikimedia Commons, restyled with Qwen-Image-Edit 2509 (Lightning 8-step) by `Test/bin/restyle-art.mjs`, then cropped to 960×544 and downscaled to 480×272. Each image's `.json` names its source photo, licence and Commons page, plus the prompt, seed and workflow.

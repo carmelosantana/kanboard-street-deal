@@ -6,11 +6,12 @@ namespace Kanboard\Plugin\StreetDeal\Controller;
 
 use InvalidArgumentException;
 use Kanboard\Plugin\StreetDeal\Engine\Difficulty;
+use Kanboard\Plugin\StreetDeal\Model\AuditLog;
 use Kanboard\Plugin\StreetDeal\Model\RunRejected;
 
 trait JsonErrors
 {
-    private function rejected(RunRejected $error): void
+    private function rejected(RunRejected $error, string $route, mixed $run = null): void
     {
         $code = $error->getMessage();
         [$status, $message] = match ($code) {
@@ -21,6 +22,7 @@ trait JsonErrors
             'rate_limited' => [429, 'Too many requests.'],
             default => throw $error,
         };
+        (new AuditLog($this->container))->failure($code, $route, $run);
         $this->response->json(['error' => ['code' => $code, 'message' => $message]], $status);
     }
 

@@ -12,6 +12,47 @@ final class RunControllerTest extends EndpointHarness
     private const ACT = 'street-deal/run/act';
     private const STATE = 'street-deal/run/state';
 
+    // C14. Kills dropping an audit event or logging raw inputs, state or credentials.
+    public function testWebRejectionsEmitOneMinimalAuditLineEach(): void
+    {
+        $run = $this->runs->create($this->player, 'classic', false);
+        $foreign = $this->runs->create($this->other, 'classic', false);
+        $secret = $this->runRows()[0]['rng_secret'];
+        $this->captureAudit();
+        $this->assertError(400, 'bad_request', $this->post(self::NEW_RUN, ['difficulty' => 'invalid']));
+        $this->assertError(400, 'bad_request', $this->post(self::ACT, array_replace($this->move($run), ['run' => $secret])));
+        $this->assertError(403, 'forbidden', $this->callEndpoint(self::ACT, 'POST', $this->move($run)));
+        $this->assertError(404, 'not_found', $this->post(self::ACT, $this->move($foreign)));
+        $this->assertError(409, 'conflict', $this->post(self::ACT, array_replace($this->move($run), ['version' => '1'])));
+        for ($request = 1; $request <= 8; $request++) {
+            [$status, $run] = $this->post(self::ACT, $this->move($run, $request));
+            $this->assertSame(200, $status);
+        }
+        $this->assertError(429, 'rate_limited', $this->post(self::ACT, $this->move($run, 9)));
+        $this->assertAudit(
+            "streetdeal bad_request user={$this->player} run=- route=".self::NEW_RUN,
+            "streetdeal bad_request user={$this->player} run=- route=".self::ACT,
+            "streetdeal forbidden user={$this->player} run={$run['run']} route=".self::ACT,
+            "streetdeal not_found user={$this->player} run={$foreign['run']} route=".self::ACT,
+            "streetdeal conflict user={$this->player} run={$run['run']} route=".self::ACT,
+            "streetdeal rate_limited user={$this->player} run={$run['run']} route=".self::ACT,
+        );
+    }
+
+    // C8/C14. Kills skipping the invariant or letting it escape the endpoint.
+    public function testActAuditsInvariantAndLeavesTheRunAndVersionUnchanged(): void
+    {
+        $run = $this->runs->create($this->player, 'classic', false);
+        $this->breakGunInvariant($run['run']);
+        $before = $this->runRows();
+        $this->captureAudit();
+
+        $this->assertSame([500, ['error' => 'Internal error']], $this->post(self::ACT, $this->move($run)));
+        $this->assertSame($before, $this->runRows());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM streetdeal_requests')->fetchColumn());
+        $this->assertAudit("streetdeal invariant user={$this->player} run={$run['run']} route=".self::ACT);
+    }
+
     // C5. Kills removing checkReusableCSRFParam() from either POST action path.
     public function testPostRequiresReusableCsrfAndDoesNotMutateRunsOnFailure(): void
     {

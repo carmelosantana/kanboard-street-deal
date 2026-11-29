@@ -9,8 +9,10 @@ use Kanboard\Core\Controller\AccessForbiddenException;
 use Kanboard\Plugin\StreetDeal\Engine\Pack;
 use Kanboard\Plugin\StreetDeal\Engine\Projection;
 use Kanboard\Plugin\StreetDeal\Engine\State;
+use Kanboard\Plugin\StreetDeal\Model\AuditLog;
 use Kanboard\Plugin\StreetDeal\Model\RunModel;
 use Kanboard\Plugin\StreetDeal\Model\RunRejected;
+use LogicException;
 use PDO;
 use stdClass;
 
@@ -30,7 +32,7 @@ final class RunController extends BaseController
 
             $this->response->json((new RunModel($this->container))->create($userId, $difficulty, $this->isAgent($userId)));
         } catch (RunRejected $e) {
-            $this->rejected($e);
+            $this->rejected($e, 'street-deal/run/new');
         }
     }
 
@@ -61,12 +63,14 @@ final class RunController extends BaseController
             $projection = Projection::forClient($state, Pack::load('city'), (int) $row['version']);
             $this->response->json(['run' => $row['id']] + $projection);
         } catch (RunRejected $e) {
-            $this->rejected($e);
+            $this->rejected($e, 'street-deal/run/state');
         }
     }
 
     public function act(): void
     {
+        $route = 'street-deal/run/act';
+        $run = $this->request->getRawFormValues()['run'] ?? null;
         try {
             $userId = $this->userId();
             $form = $this->postForm(['run', 'version', 'request_id', 'intent']);
@@ -91,7 +95,10 @@ final class RunController extends BaseController
             $result = (new RunModel($this->container))->act($userId, $run, $version, $requestId, (array) $intent);
             $this->response->json($result);
         } catch (RunRejected $e) {
-            $this->rejected($e);
+            $this->rejected($e, $route, $run);
+        } catch (LogicException) {
+            (new AuditLog($this->container))->failure('invariant', $route, $run);
+            $this->response->json(['error' => 'Internal error'], 500);
         }
     }
 

@@ -6,6 +6,8 @@ require_once __DIR__.'/../EndpointHarness.php';
 
 use JsonRPC\Request\RequestParser;
 use Kanboard\Plugin\StreetDeal\Model\AgentFilter;
+use Kanboard\Plugin\StreetDeal\Model\RateLimiter;
+use Kanboard\Plugin\StreetDeal\Model\RunRejected;
 use Kanboard\Plugin\StreetDeal\Model\ScoreModel;
 use Kanboard\Plugin\StreetDeal\Plugin;
 use Kanboard\Plugin\StreetDeal\Test\EndpointHarness;
@@ -22,6 +24,51 @@ final class StreetDealProcedureTest extends EndpointHarness
         parent::setUp();
         $this->container['userModel']->update(['id' => $this->other, 'api_access_token' => self::USER_TOKEN]);
         $this->container['configModel']->save(['api_token' => 'streetdeal-test-app-token']);
+    }
+
+    // C8/C14. Kills swallowing the invariant without auditing or persisting the failed move.
+    public function testApiActAuditsInvariantAndLeavesTheRunAndVersionUnchanged(): void
+    {
+        $run = $this->runs->create($this->other, 'classic', true);
+        $this->breakGunInvariant($run['run']);
+        $before = $this->runRows();
+        $this->captureAudit();
+
+        $error = $this->rpc('streetDealAct', $this->move($run))['error'];
+        $this->assertSame(-32603, $error['code']);
+        $this->assertSame('Internal error', $error['message']);
+        $this->assertSame($before, $this->runRows());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM streetdeal_requests')->fetchColumn());
+        $this->assertAudit("streetdeal invariant user={$this->other} run={$run['run']} route=streetDealAct");
+    }
+
+    // C14. Kills letting unexpected rejection messages fall through the match or reach the log.
+    public function testApiUnknownRejectionUsesTheGenericErrorAndAuditLine(): void
+    {
+        $this->result('streetDealNewRun', ['difficulty' => 'classic']);
+        [$row] = $this->runRows();
+        // Replace the limiter service already resolved by the first RPC call.
+        unset($this->container['streetDealRateLimiter']);
+        $this->container['streetDealRateLimiter'] = new RateLimiter(
+            $this->container,
+            static fn () => throw new RunRejected($row['rng_secret']),
+        );
+        $this->captureAudit();
+
+        $error = $this->rpc('streetDealNewRun', ['difficulty' => 'classic'])['error'];
+        $this->assertSame(-32603, $error['code']);
+        $this->assertSame('Internal error', $error['message']);
+        $this->assertAudit("streetdeal internal_error user={$this->other} run=- route=streetDealNewRun");
+    }
+
+    // C14. Kills logging agent detection failures on every lookup or including the database error.
+    public function testAgentDetectionFailureIsLoggedOnlyOncePerRequest(): void
+    {
+        $this->captureAudit();
+        $filter = new AgentFilter($this->container, StreetDealFailingAgentRoster::class);
+        $this->assertSame([], $filter->agentIds([$this->player]));
+        $this->assertSame([], $filter->agentIds([$this->other]));
+        $this->assertAudit('StreetDeal: agent detection failed.');
     }
 
     // D15/C11. Kills taking is_bot or user_id from parameters, or ranking API play as human.
@@ -58,6 +105,7 @@ final class StreetDealProcedureTest extends EndpointHarness
         $run = $this->result('streetDealNewRun', ['difficulty' => 'classic']);
         $this->assertSame([200, $run], $this->callEndpoint('street-deal/run/state'));
         $this->assertSame($run, $this->result('streetDealGetState', ['run' => $run['run']]));
+        $this->captureAudit();
         $this->assertSame('not_found', $this->rpc('streetDealGetState', ['run' => $foreign['run']])['error']['message']);
         $this->assertSame('not_found', $this->rpc('streetDealAct', $this->move($foreign))['error']['message']);
 
@@ -71,6 +119,12 @@ final class StreetDealProcedureTest extends EndpointHarness
         $this->assertSame('conflict', $this->rpc('streetDealAct', $this->move($run, ['t' => 'deposit', 'n' => 2]))['error']['message']);
         $this->assertSame('conflict', $this->rpc('streetDealAct', array_replace($move, ['request_id' => str_repeat('2', 32)]))['error']['message']);
         $this->assertSame($rows, $this->runRows());
+        $this->assertAudit(
+            "streetdeal not_found user={$this->other} run={$foreign['run']} route=streetDealGetState",
+            "streetdeal not_found user={$this->other} run={$foreign['run']} route=streetDealAct",
+            "streetdeal conflict user={$this->other} run={$run['run']} route=streetDealAct",
+            "streetdeal conflict user={$this->other} run={$run['run']} route=streetDealAct",
+        );
     }
 
     // D11/D15. Kills reading the superseded status from serialized state or letting API moves rank as human.
@@ -190,5 +244,13 @@ final class StreetDealTestAgentRoster
     public function agentIds(array $userIds): array
     {
         return $userIds;
+    }
+}
+
+final class StreetDealFailingAgentRoster
+{
+    public function agentIds(array $userIds): array
+    {
+        throw new \PicoDb\SQLException('Private database details');
     }
 }

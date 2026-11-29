@@ -34,8 +34,11 @@ final class ScoreControllerTest extends EndpointHarness
         $this->assertNull($scores['best']);
         $this->assertSame('city-1', $scores['current_season']);
 
+        // C14. Kills omitting the audit entry for invalid score queries.
+        $this->captureAudit();
         $this->assertError(400, 'bad_request', $this->callEndpoint('street-deal/scores', query: [
             'difficulty' => 'classic', 'list' => 'all',
         ]));
+        $this->assertAudit("streetdeal bad_request user={$this->player} run=- route=street-deal/scores");
     }
 }

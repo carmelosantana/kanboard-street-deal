@@ -39,7 +39,7 @@ final class ScoreController extends BaseController
                 'best' => $scores->best($userId, $difficulty, $season, $list),
             ]);
         } catch (RunRejected $e) {
-            $this->rejected($e);
+            $this->rejected($e, 'street-deal/scores');
         }
     }
 }

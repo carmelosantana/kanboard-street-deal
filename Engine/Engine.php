@@ -99,17 +99,18 @@ final class Engine
             if (!isset($state->prices[$id])) {
                 continue;
             }
-            if (self::buyRoom($state, $id) > 0) {
-                $intents[] = ['t' => 'buy', 'g' => $id];
-            }
-            if (($state->hold[$id] ?? 0) > 0) {
-                $intents[] = ['t' => 'sell', 'g' => $id];
+            foreach (['buy', 'sell'] as $action) {
+                $intent = ['t' => $action, 'g' => $id];
+                if (self::amountMax($state, $intent, $pack) > 0) {
+                    $intents[] = $intent;
+                }
             }
         }
         if ($state->place === $pack->home) {
             foreach (['deposit', 'withdraw', 'repay', 'borrow'] as $action) {
-                if (self::fundsAvailable($state, $action, $pack) > 0) {
-                    $intents[] = ['t' => $action];
+                $intent = ['t' => $action];
+                if (self::amountMax($state, $intent, $pack) > 0) {
+                    $intents[] = $intent;
                 }
             }
             $healCost = self::healCost($state, $pack);
@@ -122,6 +123,30 @@ final class Engine
         }
 
         return $intents;
+    }
+
+    public static function usedCapacity(State $state): int
+    {
+        return array_sum($state->hold);
+    }
+
+    /** Returns the quantity limit for a known intent, or null for actions without an amount. */
+    public static function amountMax(State $state, array $intent, Pack $pack): ?int
+    {
+        $available = match ($intent['t']) {
+            'buy' => min(
+                intdiv($state->cash, $state->prices[$intent['g']]),
+                $state->capacity - self::usedCapacity($state),
+            ),
+            'sell' => $state->hold[$intent['g']] ?? 0,
+            'deposit' => $state->cash,
+            'withdraw' => $state->bank,
+            'repay' => min($state->cash, $state->debt),
+            'borrow' => max(0, ($state->cash + $state->bank - $state->debt) * 2 + $pack->debt) - $state->debt,
+            default => null,
+        };
+
+        return $available === null ? null : max(0, min(self::MAX_AMOUNT, $available));
     }
 
     public static function apply(State $state, array $intent, Pack $pack, ?Rng $rng = null): void
@@ -158,11 +183,6 @@ final class Engine
             return;
         }
 
-        if ($action === 'buy' || $action === 'sell') {
-            self::trade($state, $action, $intent);
-            return;
-        }
-
         switch ($action) {
             case 'heal':
                 $state->cash -= self::healCost($state, $pack);
@@ -174,8 +194,12 @@ final class Engine
                 return;
         }
 
-        $amount = self::cappedAmount($intent['n'], self::fundsAvailable($state, $action, $pack));
+        $amount = self::cappedAmount($intent['n'], self::amountMax($state, $intent, $pack));
         switch ($action) {
+            case 'buy':
+            case 'sell':
+                self::trade($state, $action, $intent['g'], $amount);
+                break;
             case 'deposit':
                 $state->cash -= $amount;
                 $state->bank += $amount;
@@ -193,16 +217,6 @@ final class Engine
                 $state->debt += $amount;
                 break;
         }
-    }
-
-    private static function fundsAvailable(State $state, string $action, Pack $pack): int
-    {
-        return match ($action) {
-            'deposit' => $state->cash,
-            'withdraw' => $state->bank,
-            'repay' => min($state->cash, $state->debt),
-            'borrow' => max(0, ($state->cash + $state->bank - $state->debt) * 2 + $pack->debt) - $state->debt,
-        };
     }
 
     private static function healCost(State $state, Pack $pack): int
@@ -282,13 +296,11 @@ final class Engine
         }
     }
 
-    private static function trade(State $state, string $action, array $intent): void
+    private static function trade(State $state, string $action, string $good, int $quantity): void
     {
-        $good = $intent['g'];
         $price = $state->prices[$good];
         $held = $state->hold[$good] ?? 0;
         if ($action === 'buy') {
-            $quantity = self::cappedAmount($intent['n'], self::buyRoom($state, $good));
             $cost = $quantity * $price;
             $previousCost = $held * ($state->paid[$good] ?? 0);
             $state->paid[$good] = (int) round(($previousCost + $cost) / ($held + $quantity));
@@ -297,7 +309,6 @@ final class Engine
             return;
         }
 
-        $quantity = self::cappedAmount($intent['n'], $held);
         $state->cash += $quantity * $price;
         if ($held === $quantity) {
             unset($state->hold[$good], $state->paid[$good]);
@@ -306,27 +317,13 @@ final class Engine
         }
     }
 
-    private static function buyRoom(State $state, string $good): int
-    {
-        return min(intdiv($state->cash, $state->prices[$good]), $state->capacity - array_sum($state->hold));
-    }
-
     private static function cappedAmount(mixed $n, int $available): int
     {
-        if ($available <= 0) {
+        if ($available <= 0 || !is_int($n) || $n <= 0 || $n > self::MAX_AMOUNT) {
             throw new IntentRejected('bad_request');
         }
 
-        return min(self::positiveInt($n, self::MAX_AMOUNT), $available);
-    }
-
-    private static function positiveInt(mixed $n, int $max): int
-    {
-        if (!is_int($n) || $n <= 0 || $n > $max) {
-            throw new IntentRejected('bad_request');
-        }
-
-        return $n;
+        return min($n, $available);
     }
 
     /** @return array<string, int> */

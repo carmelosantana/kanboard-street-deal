@@ -10,23 +10,13 @@ final class Projection
     {
         $goods = array_column($pack->goods, 'id', 'id');
         $hold = array_intersect_key($state->hold, $goods);
-        $used = array_sum($hold);
         $netWorth = $state->cash + $state->bank - $state->debt;
 
         $legal = Engine::legal($state, $pack);
         foreach ($legal as &$intent) {
-            // Match Engine's available quantities and request limit.
-            $available = match ($intent['t']) {
-                'buy' => min(intdiv($state->cash, $state->prices[$intent['g']]), $state->capacity - $used),
-                'sell' => $hold[$intent['g']],
-                'deposit' => $state->cash,
-                'withdraw' => $state->bank,
-                'repay' => min($state->cash, $state->debt),
-                'borrow' => max(0, $netWorth * 2 + $pack->debt) - $state->debt,
-                default => null,
-            };
-            if ($available !== null) {
-                $intent['max'] = min($available, 1_000_000_000);
+            $max = Engine::amountMax($state, $intent, $pack);
+            if ($max !== null) {
+                $intent['max'] = $max;
             }
         }
         unset($intent);
@@ -39,7 +29,7 @@ final class Projection
             'debt' => $state->debt,
             'health' => $state->health,
             'capacity' => $state->capacity,
-            'used' => $used,
+            'used' => Engine::usedCapacity($state),
             'guns' => $state->guns,
             'hold' => $hold,
             'paid' => array_intersect_key($state->paid, $goods),

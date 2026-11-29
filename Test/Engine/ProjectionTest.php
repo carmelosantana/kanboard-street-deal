@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Kanboard\Plugin\StreetDeal\Engine\Engine;
+use Kanboard\Plugin\StreetDeal\Engine\IntentRejected;
 use Kanboard\Plugin\StreetDeal\Engine\Pack;
 use Kanboard\Plugin\StreetDeal\Engine\Projection;
 use Kanboard\Plugin\StreetDeal\Engine\State;
@@ -94,6 +95,62 @@ final class ProjectionTest extends TestCase
         $this->assertSame(1_000_000_000, $legal['borrow']['max']);
         Engine::apply($state, ['t' => 'deposit', 'n' => $legal['deposit']['max']], $this->pack);
         $this->assertSame(1_000_000_500, $state->bank);
+
+        $this->expectException(IntentRejected::class);
+        Engine::apply($state, ['t' => 'deposit', 'n' => $legal['deposit']['max'] + 1], $this->pack);
+    }
+
+    /** @dataProvider amountIntents */
+    public function testProjectedMaximumMatchesEngineApplication(array $intent, string $field): void
+    {
+        // C7. Mutations: drift from the engine limit or apply a different quantity at that limit.
+        $state = $this->state();
+        $legal = Projection::forClient($state, $this->pack, 1)['legal'];
+        $max = null;
+        foreach ($legal as $projected) {
+            if (array_diff_key($projected, ['max' => true]) === $intent) {
+                $max = $projected['max'] ?? null;
+                break;
+            }
+        }
+        $this->assertIsInt($max);
+        $this->assertSame(Engine::amountMax($state, $intent, $this->pack), $max);
+
+        $atMax = clone $state;
+        Engine::apply($atMax, $intent + ['n' => $max], $this->pack);
+        $applied = abs($atMax->$field - $state->$field);
+        if ($field === 'cash') {
+            $applied = intdiv($applied, $state->prices[$intent['g']]);
+        }
+        $this->assertSame($max, $applied);
+
+        $overMax = clone $state;
+        Engine::apply($overMax, $intent + ['n' => $max + 1], $this->pack);
+        $this->assertSame($atMax->toArray(), $overMax->toArray());
+    }
+
+    public static function amountIntents(): array
+    {
+        return [
+            'buy' => [['t' => 'buy', 'g' => 'weed'], 'cash'],
+            'sell' => [['t' => 'sell', 'g' => 'weed'], 'cash'],
+            'deposit' => [['t' => 'deposit'], 'bank'],
+            'withdraw' => [['t' => 'withdraw'], 'bank'],
+            'repay' => [['t' => 'repay'], 'debt'],
+            'borrow' => [['t' => 'borrow'], 'debt'],
+        ];
+    }
+
+    public function testUsedSpaceAndBuyMaximumCountTheSameHoldings(): void
+    {
+        // C1, C7. Mutation: compute cargo usage from the public hold after filtering its keys.
+        $state = $this->state();
+        $state->hold['counter'] = 4;
+
+        $projection = Projection::forClient($state, $this->pack, 1);
+        $this->assertSame(['weed' => 2, 'speed' => 1], $projection['hold']);
+        $this->assertSame(7, $projection['used']);
+        $this->assertContains(['t' => 'buy', 'g' => 'weed', 'max' => 3], $projection['legal']);
     }
 
     /** @dataProvider pendingEvents */

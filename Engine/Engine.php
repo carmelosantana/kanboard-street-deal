@@ -24,7 +24,13 @@ final class Engine
         );
     }
 
-    public static function go(State $state, string $destination, Pack $pack, Rng $rng): bool
+    public static function go(
+        State $state,
+        string $destination,
+        Pack $pack,
+        Rng $rng,
+        ?Difficulty $difficulty = null,
+    ): bool
     {
         if ($state->status !== 'open'
             || $destination === $state->place
@@ -39,6 +45,10 @@ final class Engine
         $state->debt = (int) round($state->debt * (1 + $pack->debtRate));
         $state->bank = (int) round($state->bank * (1 + $pack->bankRate));
         $state->prices = $prices;
+
+        if ($difficulty !== null) {
+            Events::arrive($state, $pack, $difficulty, $rng);
+        }
 
         if ($state->day >= $pack->days && $state->pending === null) {
             $state->status = 'finished';

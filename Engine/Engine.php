@@ -57,9 +57,14 @@ final class Engine
         return true;
     }
 
-    public static function apply(State $state, array $intent, Pack $pack): void
+    public static function apply(State $state, array $intent, Pack $pack, ?Rng $rng = null): void
     {
         $action = $intent['t'] ?? null;
+        if ($action === 'answer') {
+            self::answer($state, $intent['v'] ?? null, $pack, $rng);
+            return;
+        }
+
         if ($action === 'buy' || $action === 'sell') {
             self::trade($state, $action, $intent);
             return;
@@ -114,6 +119,87 @@ final class Engine
                 $state->cash += $amount;
                 $state->debt += $amount;
                 break;
+        }
+    }
+
+    private static function answer(State $state, mixed $answer, Pack $pack, ?Rng $rng): void
+    {
+        $pending = $state->pending;
+        if (!is_string($answer) || $state->status !== 'open' || $pending === null || $rng === null) {
+            throw new IntentRejected('bad_request');
+        }
+
+        switch ($pending['type']) {
+            case 'patrol':
+                self::answerPatrol($state, $pending, $answer, $rng);
+                break;
+            case 'coat':
+            case 'pistol':
+                if ($answer === 'no') {
+                    break;
+                }
+                if ($answer !== 'yes' || $state->cash < $pending['cost']
+                    || ($pending['type'] === 'pistol' && $state->guns >= 3)
+                ) {
+                    throw new IntentRejected('bad_request');
+                }
+
+                $state->cash -= $pending['cost'];
+                if ($pending['type'] === 'coat') {
+                    $state->capacity += $pending['capacity'];
+                } else {
+                    $state->guns++;
+                }
+                break;
+            default:
+                throw new IntentRejected('bad_request');
+        }
+
+        $state->pending = null;
+        if ($state->health <= 0) {
+            $state->status = 'dead';
+        } elseif ($state->day >= $pack->days) {
+            $state->status = 'finished';
+        }
+    }
+
+    private static function answerPatrol(State $state, array $pending, string $answer, Rng $rng): void
+    {
+        switch ($answer) {
+            case 'pay':
+                if ($state->cash < $pending['fee']) {
+                    throw new IntentRejected('bad_request');
+                }
+                $state->cash -= $pending['fee'];
+                return;
+            case 'run':
+                if ($rng->float() < 0.55) {
+                    return;
+                }
+                $damage = $rng->int(10, 30);
+                break;
+            case 'fight':
+                $cops = $pending['cops'];
+                $winChance = min(90, 20 + 25 * $state->guns - 5 * ($cops - 1)) / 100;
+                if ($rng->float() < $winChance) {
+                    $state->cash += 100 * $rng->int(5, 15) * $cops;
+                    return;
+                }
+                $damage = max(10, $rng->int(20, 45) - 5 * $state->guns);
+                break;
+            default:
+                throw new IntentRejected('bad_request');
+        }
+
+        $seize = 0.5 * Difficulty::get($state->difficulty)->seize;
+        $state->health = max(0, $state->health - $damage);
+        foreach ($state->hold as $good => $quantity) {
+            $remaining = $quantity - (int) round($quantity * $seize);
+            if ($remaining === 0) {
+                unset($state->hold[$good], $state->paid[$good]);
+            } else {
+                $state->hold[$good] = $remaining;
+            }
         }
     }
 

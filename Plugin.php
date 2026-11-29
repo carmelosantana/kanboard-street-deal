@@ -3,11 +3,20 @@
 namespace Kanboard\Plugin\StreetDeal;
 
 use Kanboard\Core\Plugin\Base;
+use Kanboard\Plugin\StreetDeal\Model\RateLimiter;
 
 class Plugin extends Base
 {
     public function initialize(): void
     {
+        // Kanboard's plugin loader migrates Schema/ before calling initialize().
+        $this->container['streetDealRateLimiter'] = static fn ($container) => new RateLimiter($container);
+        $this->route
+            ->addRoute('street-deal', 'DeskController', 'index', 'StreetDeal')
+            ->addRoute('street-deal/run/new', 'RunController', 'create', 'StreetDeal')
+            ->addRoute('street-deal/run/state', 'RunController', 'state', 'StreetDeal')
+            ->addRoute('street-deal/run/act', 'RunController', 'act', 'StreetDeal')
+            ->addRoute('street-deal/scores', 'ScoreController', 'board', 'StreetDeal');
     }
 
     public function getPluginName(): string

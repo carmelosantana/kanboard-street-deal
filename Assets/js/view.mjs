@@ -38,7 +38,7 @@ export function endScreen(projection, top, best) {
     return {
         outcome: outcomes[projection.status],
         score: projection.netWorth,
-        best,
+        best: best?.score ?? null,
         lists: {humans: 'Humans', bots: 'Bots'},
         rows: top.slice(0, 10).map(({name, score, is_admin}) => ({name, score, mark: is_admin ? 'admin' : ''})),
     };

@@ -44,7 +44,8 @@ test('intent amounts use the projected maximum', () => {
 // D12, D15, D16. Kills hiding the personal best, dropping admin marks, or showing more than ten rows.
 test('the result shows the score, personal best, and a choice of leaderboard', () => {
     const rows = Array.from({length: 11}, (_, i) => ({name: `Player ${i}`, score: 2500 - i, is_admin: i === 0 ? 1 : 0}));
-    const result = endScreen({status: 'finished', netWorth: 1800, rank: 8}, rows, 2400);
+    const result = endScreen({status: 'finished', netWorth: 1800, rank: 8}, rows,
+        {name: 'Player', score: 2400, day: 30, finished_at: 1, is_admin: 0});
     assert.equal(result.score, 1800);
     assert.equal(result.best, 2400);
     assert.equal(result.outcome, 'Rank 8');
@@ -81,11 +82,10 @@ test('the score request targets the selected difficulty, season, and list', () =
     'https://example.test/board/?controller=ScoreController&action=board&plugin=StreetDeal&difficulty=classic&list=bots&season=city-2');
 });
 
-// D11. Kills skipping the forfeit confirmation or posting before the player accepts it.
-test('File → New run · Classic/Fair confirms forfeiture before posting', async t => {
+function mockDesk(t, handlers) {
     const elements = new Map();
     const element = () => ({
-        children: [], dataset: {}, style: {}, classList: {add() {}},
+        children: [], dataset: {}, style: {}, classList: {add() {}, toggle() {}},
         addEventListener(type, listener) { this[type] = listener; },
         setAttribute() {}, removeAttribute() {}, querySelectorAll() { return []; },
         append(...children) { this.children.push(...children); if (this === desktop) children.forEach(child => elements.set('#' + child.id, child)); },
@@ -96,7 +96,7 @@ test('File → New run · Classic/Fair confirms forfeiture before posting', asyn
     const root = Object.assign(element(), {
         dataset: {
             moduleUrl: new URL('../../Assets/js/view.mjs', import.meta.url).href,
-            city: JSON.stringify({goods: [], places: []}),
+            city: JSON.stringify({goods: [], places: [], currency: '$', days: 30}),
             csrfToken: 'token', stateUrl: '/street-deal/run/state', createUrl: '/street-deal/run/new',
         },
         querySelector(selector) {
@@ -104,24 +104,32 @@ test('File → New run · Classic/Fair confirms forfeiture before posting', asyn
             return elements.get(selector);
         },
     });
-    const events = [];
-    let accept = false;
     const globals = {
         document: {...element(), createElement: element, querySelector: () => root},
         location: {href: 'https://example.test/street-deal'},
         matchMedia: element,
-        confirm: text => { events.push(['confirm', text]); return accept; },
-        fetch: async (url, options) => {
-            if (options.method !== 'POST') return {status: 404};
-            events.push(['POST', url, Object.fromEntries(options.body)]);
-            return {ok: false, json: async () => ({error: {message: 'Stop after capturing the POST'}})};
-        },
+        ...handlers,
     };
     for (const [key, value] of Object.entries(globals)) {
         const original = Object.getOwnPropertyDescriptor(globalThis, key);
         Object.defineProperty(globalThis, key, {value, configurable: true});
         t.after(() => original ? Object.defineProperty(globalThis, key, original) : delete globalThis[key]);
     }
+    return elements;
+}
+
+// D11. Kills skipping the forfeit confirmation or posting before the player accepts it.
+test('File → New run · Classic/Fair confirms forfeiture before posting', async t => {
+    const events = [];
+    let accept = false;
+    const elements = mockDesk(t, {
+        confirm: text => { events.push(['confirm', text]); return accept; },
+        fetch: async (url, options) => {
+            if (options.method !== 'POST') return {status: 404};
+            events.push(['POST', url, Object.fromEntries(options.body)]);
+            return {ok: false, json: async () => ({error: {message: 'Stop after capturing the POST'}})};
+        },
+    });
 
     await import('../../Assets/js/streetdeal.js');
     await new Promise(resolve => setImmediate(resolve));
@@ -138,4 +146,47 @@ test('File → New run · Classic/Fair confirms forfeiture before posting', asyn
         assert.deepEqual(events[2], ['POST', '/street-deal/run/new', {csrf_token: 'token', difficulty: label.toLowerCase()}]);
         events.length = 0;
     }
+});
+
+// D14, D15, C1. Kills ignoring server seasons or rendering the public leader as the personal best.
+test('the Desk refreshes the personal best and top ten for the selected season and list', async t => {
+    const requests = [];
+    const elements = mockDesk(t, {
+        fetch: async url => {
+            if (url.pathname.endsWith('/run/state')) {
+                return {ok: true, json: async () => ({status: 'finished', day: 30, cash: 500, netWorth: 500})};
+            }
+            const filters = Object.fromEntries(url.searchParams);
+            requests.push(filters);
+            const best = filters.list === 'bots' ? null : {score: filters.season ? 0 : 1234};
+            return {ok: true, json: async () => ({
+                rows: [{name: 'Leaderboard leader', score: 9000, is_admin: 1}],
+                best, seasons: ['city-10', 'city-2', 'city-1'], current_season: 'city-10',
+            })};
+        },
+    });
+
+    await import('../../Assets/js/streetdeal.js?test=scores');
+    await new Promise(resolve => setImmediate(resolve));
+    const [, , best, , filters, board] = elements.get('#sd-lobby').children;
+    const [seasonLabel, , bots] = filters.children;
+    const [season] = seasonLabel.children;
+    assert.deepEqual(season.children.map(({value, textContent}) => [value, textContent]), [
+        ['', 'city-10 (current)'], ['city-2', 'city-2'], ['city-1', 'city-1'],
+    ]);
+    assert.equal(best.textContent, 'Personal best · $1,234');
+    assert.equal(board.children[0].children[0].children[0].textContent, 'Leaderboard leader');
+    assert.equal(board.children[0].children[0].children[1].textContent, 'admin');
+
+    season.value = 'city-2';
+    await season.change();
+    assert.equal(best.textContent, 'Personal best · $0');
+    await bots.click();
+    assert.equal(best.textContent, 'Personal best · No score yet');
+    assert.equal(season.value, 'city-2');
+    assert.deepEqual(requests, [
+        {difficulty: 'classic', list: 'humans'},
+        {difficulty: 'classic', list: 'humans', season: 'city-2'},
+        {difficulty: 'classic', list: 'bots', season: 'city-2'},
+    ]);
 });

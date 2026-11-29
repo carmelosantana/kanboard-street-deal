@@ -302,9 +302,10 @@ function renderEvent() {
 
 function renderEndScreen(current) {
     const label = difficulties[difficulty];
-    const result = endScreen(current, [], undefined);
+    const result = endScreen(current, [], null);
     const heading = node('h2', result.outcome);
     const best = node('p');
+    best.hidden = true;
     const filters = node('fieldset', '', 'sd-score-filters');
     const season = node('select');
     const seasonLabel = node('label', 'Season ');
@@ -349,7 +350,8 @@ function renderEndScreen(current) {
                 item.append(node('span', money(row.score), 'sd-score-value'));
                 rows.append(item);
             }
-            best.textContent = 'Personal best · ' + (scores.best == null ? 'Unavailable' : money(scores.best));
+            best.textContent = 'Personal best · ' + (scores.best === null ? 'No score yet' : money(scores.best));
+            best.hidden = false;
             board.replaceChildren(scores.rows.length ? rows : node('p', 'No scores yet.'));
             renderFilters(seasonOptions(data.seasons, data.current_season));
         } catch (error) {
@@ -361,7 +363,6 @@ function renderEndScreen(current) {
         }
     }
 
-    best.textContent = 'Personal best · Unavailable';
     renderFilters(seasonOptions());
     lobby.replaceChildren(heading, node('p', 'Score · ' + money(result.score)), best,
         node('h3', label + ' Top 10'), filters, board, button('Start ' + label + ' run', () => createRun(difficulty)));

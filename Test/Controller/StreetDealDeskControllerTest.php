@@ -11,7 +11,7 @@ use Kanboard\Core\Http\Request;
 use Kanboard\Core\Http\Response;
 use Kanboard\Plugin\StreetDeal\Test\EndpointHarness;
 
-final class DeskControllerTest extends EndpointHarness
+final class StreetDealDeskControllerTest extends EndpointHarness
 {
     // Kills dropping the reusable CSRF token or embedding client code inline.
     public function testSignedInDeskRouteRendersTheShell(): void
@@ -61,7 +61,7 @@ final class DeskControllerTest extends EndpointHarness
     public function testHeaderAndDashboardHooksLinkToTheDesk(): void
     {
         $template = $this->container['template'];
-        $expected = $template->url->href('DeskController', 'index', ['plugin' => 'StreetDeal']);
+        $expected = $template->url->href('StreetDealDeskController', 'index', ['plugin' => 'StreetDeal']);
         foreach (['template:header:dropdown', 'template:dashboard:sidebar'] as $hook) {
             $html = $template->hook->render($hook);
             self::assertStringContainsString('href="'.$expected.'"', $html, $hook);

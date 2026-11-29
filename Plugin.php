@@ -35,11 +35,11 @@ class Plugin extends Base
         $this->template->hook->attach('template:dashboard:sidebar', 'StreetDeal:dashboard/sidebar');
 
         $this->route
-            ->addRoute('street-deal', 'DeskController', 'index', 'StreetDeal')
-            ->addRoute('street-deal/run/new', 'RunController', 'create', 'StreetDeal')
-            ->addRoute('street-deal/run/state', 'RunController', 'state', 'StreetDeal')
-            ->addRoute('street-deal/run/act', 'RunController', 'act', 'StreetDeal')
-            ->addRoute('street-deal/scores', 'ScoreController', 'board', 'StreetDeal');
+            ->addRoute('street-deal', 'StreetDealDeskController', 'index', 'StreetDeal')
+            ->addRoute('street-deal/run/new', 'StreetDealRunController', 'create', 'StreetDeal')
+            ->addRoute('street-deal/run/state', 'StreetDealRunController', 'state', 'StreetDeal')
+            ->addRoute('street-deal/run/act', 'StreetDealRunController', 'act', 'StreetDeal')
+            ->addRoute('street-deal/scores', 'StreetDealScoreController', 'board', 'StreetDeal');
     }
 
     public function getPluginName(): string
@@ -54,7 +54,7 @@ class Plugin extends Base
 
     public function getPluginVersion(): string
     {
-        return '1.0.1';
+        return '1.0.2';
     }
 
     public function getPluginAuthor(): string

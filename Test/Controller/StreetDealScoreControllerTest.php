@@ -6,7 +6,7 @@ require_once __DIR__.'/../EndpointHarness.php';
 
 use Kanboard\Plugin\StreetDeal\Test\EndpointHarness;
 
-final class ScoreControllerTest extends EndpointHarness
+final class StreetDealScoreControllerTest extends EndpointHarness
 {
     // D14, C1/C6/C11. Kills HTML-encoding names, omitting season metadata, or exposing a rival as the caller's best.
     public function testScoresReturnNamesAsJsonDataAndFilterByDifficultySeasonAndList(): void

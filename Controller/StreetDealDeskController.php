@@ -8,7 +8,7 @@ use Kanboard\Controller\BaseController;
 use Kanboard\Core\Controller\AccessForbiddenException;
 use Kanboard\Plugin\StreetDeal\Engine\Pack;
 
-final class DeskController extends BaseController
+final class StreetDealDeskController extends BaseController
 {
     public function index(): void
     {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2 — 2026-11-29
+
+- Controllers are renamed `StreetDealDeskController`, `StreetDealRunController` and `StreetDealScoreController`.
+  Kanboard keys access rules by the bare controller name, so `RunController` shared Gumshoe's rules and
+  `ScoreController` LanParty's. The `street-deal/…` routes are unchanged; old `?controller=` links stop working.
+- A test keeps every controller named with the `StreetDeal` prefix.
+
 ## 1.0.1 — 2026-11-29
 
 - Disabling a user forfeits their open runs at once, so re-enabling them before the next sweep no longer gives

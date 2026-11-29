@@ -60,7 +60,7 @@ export function seasonOptions(seasons = [], current) {
 export function scoreUrl(deskUrl, difficulty, list, season) {
     const url = new URL(deskUrl);
     if (url.searchParams.has('controller')) {
-        url.searchParams.set('controller', 'ScoreController');
+        url.searchParams.set('controller', 'StreetDealScoreController');
         url.searchParams.set('action', 'board');
     } else {
         url.pathname = url.pathname.replace(/\/$/, '') + '/scores';

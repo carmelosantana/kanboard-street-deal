@@ -9,10 +9,10 @@ $plugin = ['plugin' => 'StreetDeal'];
 <div id="street-deal" class="rk" data-theme="<?= $this->text->e($this->user->getTheme()) ?>"
      data-csrf-token="<?= $this->text->e($csrfToken) ?>"
      data-city="<?= $this->text->e(json_encode($city, JSON_THROW_ON_ERROR)) ?>"
-     data-module-url="<?= $this->url->href('DeskController', 'index', $plugin) ?>"
-     data-create-url="<?= $this->url->href('RunController', 'create', $plugin) ?>"
-     data-state-url="<?= $this->url->href('RunController', 'state', $plugin) ?>"
-     data-act-url="<?= $this->url->href('RunController', 'act', $plugin) ?>">
+     data-module-url="<?= $this->url->href('StreetDealDeskController', 'index', $plugin) ?>"
+     data-create-url="<?= $this->url->href('StreetDealRunController', 'create', $plugin) ?>"
+     data-state-url="<?= $this->url->href('StreetDealRunController', 'state', $plugin) ?>"
+     data-act-url="<?= $this->url->href('StreetDealRunController', 'act', $plugin) ?>">
     <nav class="menubar" aria-label="Street Deal">
         <details class="m">
             <summary>File</summary>

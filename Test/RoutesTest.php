@@ -19,11 +19,11 @@ final class RoutesTest extends Base
         (new Loader($this->container))->initializePlugin('StreetDeal');
 
         foreach ([
-            'street-deal/run/act' => ['RunController', 'act'],
-            'street-deal/run/new' => ['RunController', 'create'],
-            'street-deal/run/state' => ['RunController', 'state'],
-            'street-deal/scores' => ['ScoreController', 'board'],
-            'street-deal' => ['DeskController', 'index'],
+            'street-deal/run/act' => ['StreetDealRunController', 'act'],
+            'street-deal/run/new' => ['StreetDealRunController', 'create'],
+            'street-deal/run/state' => ['StreetDealRunController', 'state'],
+            'street-deal/scores' => ['StreetDealScoreController', 'board'],
+            'street-deal' => ['StreetDealDeskController', 'index'],
         ] as $path => [$controller, $action]) {
             $this->assertSame(
                 ['controller' => $controller, 'action' => $action, 'plugin' => 'StreetDeal'],

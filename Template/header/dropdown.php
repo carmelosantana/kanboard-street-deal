@@ -1,1 +1,1 @@
-<li><?= $this->url->link('Street Deal', 'DeskController', 'index', ['plugin' => 'StreetDeal']) ?></li>
+<li><?= $this->url->link('Street Deal', 'StreetDealDeskController', 'index', ['plugin' => 'StreetDeal']) ?></li>

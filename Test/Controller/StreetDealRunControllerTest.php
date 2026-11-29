@@ -6,7 +6,7 @@ require_once __DIR__.'/../EndpointHarness.php';
 
 use Kanboard\Plugin\StreetDeal\Test\EndpointHarness;
 
-final class RunControllerTest extends EndpointHarness
+final class StreetDealRunControllerTest extends EndpointHarness
 {
     private const NEW_RUN = 'street-deal/run/new';
     private const ACT = 'street-deal/run/act';

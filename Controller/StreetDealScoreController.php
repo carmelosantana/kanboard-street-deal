@@ -9,7 +9,7 @@ use Kanboard\Plugin\StreetDeal\Engine\Pack;
 use Kanboard\Plugin\StreetDeal\Model\RunRejected;
 use Kanboard\Plugin\StreetDeal\Model\ScoreModel;
 
-final class ScoreController extends BaseController
+final class StreetDealScoreController extends BaseController
 {
     use JsonErrors;
 

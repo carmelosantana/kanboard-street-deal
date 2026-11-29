@@ -12,7 +12,7 @@ use Kanboard\Plugin\StreetDeal\Model\RunRejected;
 use LogicException;
 use stdClass;
 
-final class RunController extends BaseController
+final class StreetDealRunController extends BaseController
 {
     use JsonErrors;
 

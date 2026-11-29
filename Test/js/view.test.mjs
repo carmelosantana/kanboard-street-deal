@@ -97,9 +97,9 @@ test('the season picker lists seasons newest first', () => {
 test('the score request targets the selected difficulty, season, and list', () => {
     assert.equal(scoreUrl('https://example.test/board/street-deal', 'fair', 'humans').href,
         'https://example.test/board/street-deal/scores?difficulty=fair&list=humans');
-    assert.equal(scoreUrl('https://example.test/board/?controller=DeskController&action=index&plugin=StreetDeal',
+    assert.equal(scoreUrl('https://example.test/board/?controller=StreetDealDeskController&action=index&plugin=StreetDeal',
         'classic', 'bots', 'city-2').href,
-    'https://example.test/board/?controller=ScoreController&action=board&plugin=StreetDeal&difficulty=classic&list=bots&season=city-2');
+    'https://example.test/board/?controller=StreetDealScoreController&action=board&plugin=StreetDeal&difficulty=classic&list=bots&season=city-2');
 });
 
 function mockDesk(t, handlers) {

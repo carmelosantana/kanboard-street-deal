@@ -6,6 +6,8 @@ namespace Kanboard\Plugin\StreetDeal\Engine;
 
 final class Engine
 {
+    private const MAX_AMOUNT = 1_000_000_000;
+
     public static function newRun(Pack $pack, Difficulty $difficulty, Rng $rng): State
     {
         return new State(
@@ -43,6 +45,113 @@ final class Engine
         }
 
         return true;
+    }
+
+    public static function apply(State $state, array $intent, Pack $pack): void
+    {
+        $action = $intent['t'] ?? null;
+        if ($action === 'buy' || $action === 'sell') {
+            self::trade($state, $action, $intent);
+            return;
+        }
+
+        if ($state->place !== $pack->home) {
+            throw new IntentRejected('bad_request');
+        }
+
+        switch ($action) {
+            case 'heal':
+                $missing = $pack->health - $state->health;
+                $cost = $missing * $pack->healCost;
+                if ($missing <= 0 || $state->cash < $cost) {
+                    throw new IntentRejected('bad_request');
+                }
+                $state->cash -= $cost;
+                $state->health = $pack->health;
+                return;
+            case 'arm':
+                $cost = 400 + 300 * $state->guns;
+                if ($state->guns >= 3 || $state->cash < $cost) {
+                    throw new IntentRejected('bad_request');
+                }
+                $state->cash -= $cost;
+                $state->guns++;
+                return;
+        }
+
+        $available = match ($action) {
+            'deposit' => $state->cash,
+            'withdraw' => $state->bank,
+            'repay' => min($state->cash, $state->debt),
+            'borrow' => max(0, ($state->cash + $state->bank - $state->debt) * 2 + $pack->debt) - $state->debt,
+            default => throw new IntentRejected('bad_request'),
+        };
+        $amount = self::cappedAmount($intent['n'] ?? null, $available);
+        switch ($action) {
+            case 'deposit':
+                $state->cash -= $amount;
+                $state->bank += $amount;
+                break;
+            case 'withdraw':
+                $state->cash += $amount;
+                $state->bank -= $amount;
+                break;
+            case 'repay':
+                $state->cash -= $amount;
+                $state->debt -= $amount;
+                break;
+            case 'borrow':
+                $state->cash += $amount;
+                $state->debt += $amount;
+                break;
+        }
+    }
+
+    private static function trade(State $state, string $action, array $intent): void
+    {
+        $good = $intent['g'] ?? null;
+        if (!is_string($good) || !isset($state->prices[$good])) {
+            throw new IntentRejected('bad_request');
+        }
+
+        $price = $state->prices[$good];
+        $held = $state->hold[$good] ?? 0;
+        if ($action === 'buy') {
+            $available = min(intdiv($state->cash, $price), $state->capacity - array_sum($state->hold));
+            $quantity = self::cappedAmount($intent['n'] ?? null, $available);
+            $cost = $quantity * $price;
+            $previousCost = $held * ($state->paid[$good] ?? 0);
+            $state->paid[$good] = (int) round(($previousCost + $cost) / ($held + $quantity));
+            $state->hold[$good] = $held + $quantity;
+            $state->cash -= $cost;
+            return;
+        }
+
+        $quantity = self::cappedAmount($intent['n'] ?? null, $held);
+        $state->cash += $quantity * $price;
+        if ($held === $quantity) {
+            unset($state->hold[$good], $state->paid[$good]);
+        } else {
+            $state->hold[$good] = $held - $quantity;
+        }
+    }
+
+    private static function cappedAmount(mixed $n, int $available): int
+    {
+        if ($available <= 0) {
+            throw new IntentRejected('bad_request');
+        }
+
+        return min(self::positiveInt($n, self::MAX_AMOUNT), $available);
+    }
+
+    private static function positiveInt(mixed $n, int $max): int
+    {
+        if (!is_int($n) || $n <= 0 || $n > $max) {
+            throw new IntentRejected('bad_request');
+        }
+
+        return $n;
     }
 
     /** @return array<string, int> */

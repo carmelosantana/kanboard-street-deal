@@ -1,5 +1,19 @@
 # Changelog
 
-## 0.1.0
+## 1.0.0 — 2026-11-29
 
-- Add the Street Deal plugin scaffold and declare optional LanParty and Agents integrations.
+- Street Deal: a 30-day street trading game on its own Kanboard page (`/street-deal`), reachable from the header
+  menu and the dashboard sidebar. The retro Desk works phone first, in light and dark.
+- The server runs every move. The browser sends intents and draws state; it never sees the RNG secret, the
+  counter or other players' data. Moves are checked against the legal list, invariants are checked before commit,
+  versions and request ids stop double-spends and replays, and the server RNG is a per-run HMAC stream.
+- Six places, eight goods, the bank, the loan shark, the clinic and the pawn shop; patrols with pay, run and
+  fight; six random events. Classic and Fair difficulty.
+- Shared top-10 lists per difficulty and season (best per player), a separate Bots list for API and agent play,
+  a personal best, and past seasons. Admin scores carry an "admin" mark.
+- Bots play through the JSON-RPC procedures `streetDealNewRun`, `streetDealGetState` and `streetDealAct`.
+- Limits: per-user rate limits on runs and moves, a 2,000-move cap per run, idle runs expire after 7 days, and
+  receipts of closed runs are pruned after a day. Failures go to a minimal audit log that never holds the secret.
+- Disabled or deleted users' open runs are forfeited and their scores leave the current season.
+- Own tables on SQLite, MySQL/MariaDB and PostgreSQL. Bundled OFL fonts; city scenes restyled from public domain
+  and CC0 photos (see README credits).

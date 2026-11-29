@@ -80,9 +80,9 @@
 #sd-desktop .win { width: calc(44% - 16px); left: 10px; }
 #sd-desktop .body { min-width: 0; overflow-wrap: anywhere; }
 #sd-desktop .tbar .t { font-size: 14px; }
-#sd-desktop #sd-w-view { top: 10px; height: 344px; }
-#sd-desktop #sd-w-chart { top: 366px; height: 248px; }
-#sd-desktop #sd-w-log { top: 622px; height: 145px; }
+#sd-desktop #sd-w-view { top: 10px; height: 352px; }
+#sd-desktop #sd-w-chart { top: 374px; height: 248px; }
+#sd-desktop #sd-w-log { top: 630px; height: 145px; }
 #sd-desktop #sd-w-market,
 #sd-desktop #sd-w-hold,
 #sd-desktop #sd-w-shark,
@@ -95,6 +95,7 @@
 
 @media (min-width: 761px) {
     #sd-desktop .body { margin-bottom: 16px; }
+    #sd-desktop #sd-w-hold td { padding-block: 0; }
 }
 
 #street-deal canvas {

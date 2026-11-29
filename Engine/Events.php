@@ -65,7 +65,7 @@ final class Events
         $state->log[] = ['kind' => $kind, 'text' => $text, 'day' => $state->day];
     }
 
-    private static function money(Pack $pack, int $amount): string
+    public static function money(Pack $pack, int $amount): string
     {
         return $pack->currency . number_format($amount, 0, '.', ',');
     }

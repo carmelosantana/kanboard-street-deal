@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {endScreen, intentFor, logNodes, marketRows, phoneOrder, scoreUrl, seasonOptions} from '../../Assets/js/view.mjs';
+import * as view from '../../Assets/js/view.mjs';
 
 // Kills enabling a trade from cash, stock, or an intent for a different good.
 test('market buttons only enable the matching projected legal intents', () => {
@@ -41,10 +42,29 @@ test('intent amounts use the projected maximum', () => {
     assert.equal(intentFor({disabled: true, intent: null}, 'max'), null);
 });
 
+// D6. Kills sending the display-only price back to the engine as an intent property.
+test('an arm intent drops the projected price', () => {
+    assert.deepEqual(intentFor({intent: {t: 'arm', cost: 700}}, 'max'), {t: 'arm'});
+});
+
+// Kills putting the minus sign between the currency symbol and the digits.
+test('money formats the sign before the currency symbol', () => {
+    assert.deepEqual([-4240, 0, 1234].map(amount => view.money(amount, '$')), ['−$4,240', '$0', '$1,234']);
+});
+
+// D12. Kills dropping the final event or selecting the first five entries.
+test('the result retains the last five ledger entries in order', () => {
+    const log = Array.from({length: 7}, (_, index) => ({text: `Entry ${index}`, day: 29, kind: 'market'}));
+    log[6] = {text: 'You were mugged.', day: 30, kind: 'mug'};
+    for (const status of ['finished', 'dead']) {
+        assert.deepEqual(endScreen({status, log}, [], null).ledger, log.slice(-5));
+    }
+});
+
 // D12, D15, D16. Kills hiding the personal best, dropping admin marks, or showing more than ten rows.
 test('the result shows the score, personal best, and a choice of leaderboard', () => {
     const rows = Array.from({length: 11}, (_, i) => ({name: `Player ${i}`, score: 2500 - i, is_admin: i === 0 ? 1 : 0}));
-    const result = endScreen({status: 'finished', netWorth: 1800, rank: 8}, rows,
+    const result = endScreen({status: 'finished', netWorth: 1800, rank: 8, log: []}, rows,
         {name: 'Player', score: 2400, day: 30, finished_at: 1, is_admin: 0});
     assert.equal(result.score, 1800);
     assert.equal(result.best, 2400);
@@ -59,7 +79,7 @@ test('the result shows the score, personal best, and a choice of leaderboard', (
 
 // D12. Kills rendering the dead run with a rank even if one is present.
 test('a dead run is never ranked', () => {
-    assert.equal(endScreen({status: 'dead', netWorth: 200, rank: 1}, [], null).outcome, 'Dead — not ranked');
+    assert.equal(endScreen({status: 'dead', netWorth: 200, rank: 1, log: []}, [], null).outcome, 'Dead — not ranked');
 });
 
 // D14. Kills reversing the server's season order or omitting the current season for an empty board.
@@ -105,7 +125,7 @@ function mockDesk(t, handlers) {
         },
     });
     const globals = {
-        document: {...element(), createElement: element, querySelector: () => root},
+        document: {...element(), createElement: element, createTextNode: textContent => ({textContent}), querySelector: () => root},
         location: {href: 'https://example.test/street-deal'},
         matchMedia: element,
         ...handlers,
@@ -125,7 +145,7 @@ test('File → New run · Classic/Fair confirms forfeiture before posting', asyn
     const elements = mockDesk(t, {
         confirm: text => { events.push(['confirm', text]); return accept; },
         fetch: async (url, options) => {
-            if (options.method !== 'POST') return {status: 404};
+            if (options.method !== 'POST') return {ok: true, json: async () => ({run: null})};
             events.push(['POST', url, Object.fromEntries(options.body)]);
             return {ok: false, json: async () => ({error: {message: 'Stop after capturing the POST'}})};
         },
@@ -133,6 +153,9 @@ test('File → New run · Classic/Fair confirms forfeiture before posting', asyn
 
     await import('../../Assets/js/streetdeal.js');
     await new Promise(resolve => setImmediate(resolve));
+    // Kills interpreting the successful null response as a finished run with missing fields.
+    assert.equal(elements.get('#sd-lobby').children[0]?.textContent, 'Classic · No open run');
+    assert.equal(elements.get('#sd-message').textContent, '');
     for (const label of ['Classic', 'Fair']) {
         const action = elements.get('#sd-file-menu').children.find(child => child.textContent === `New run · ${label}`);
         assert.ok(action, `Missing File action for ${label}`);
@@ -154,7 +177,10 @@ test('the Desk refreshes the personal best and top ten for the selected season a
     const elements = mockDesk(t, {
         fetch: async url => {
             if (url.pathname.endsWith('/run/state')) {
-                return {ok: true, json: async () => ({status: 'finished', day: 30, cash: 500, netWorth: 500})};
+                return {ok: true, json: async () => ({
+                    run: 'active-run', status: 'finished', day: 30, cash: 500, netWorth: -4240,
+                    log: [{text: 'You were mugged.', day: 30, kind: 'mug'}],
+                })};
             }
             const filters = Object.fromEntries(url.searchParams);
             requests.push(filters);
@@ -168,7 +194,10 @@ test('the Desk refreshes the personal best and top ten for the selected season a
 
     await import('../../Assets/js/streetdeal.js?test=scores');
     await new Promise(resolve => setImmediate(resolve));
-    const [, , best, , filters, board] = elements.get('#sd-lobby').children;
+    const [, score, best, ledgerHeading, ledger, , filters, board] = elements.get('#sd-lobby').children;
+    assert.equal(score.textContent, 'Score · −$4,240');
+    assert.equal(ledgerHeading.textContent, 'Recent ledger');
+    assert.equal(ledger.children[0].children[0].textContent, 'You were mugged.');
     const [seasonLabel, , bots] = filters.children;
     const [season] = seasonLabel.children;
     assert.deepEqual(season.children.map(({value, textContent}) => [value, textContent]), [

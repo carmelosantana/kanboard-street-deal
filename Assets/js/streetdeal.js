@@ -4,7 +4,7 @@ const root = document.querySelector('#street-deal');
 const deskUrl = new URL(root.dataset.moduleUrl, location.href);
 const viewUrl = new URL(deskUrl);
 viewUrl.searchParams.set('asset', 'view');
-const {endScreen, intentFor, logNodes, marketRows, phoneOrder, scoreUrl, seasonOptions} = await import(viewUrl.href);
+const {endScreen, intentFor, logNodes, marketRows, money: formatMoney, phoneOrder, scoreUrl, seasonOptions} = await import(viewUrl.href);
 
 const byId = id => root.querySelector('#sd-' + id);
 const city = JSON.parse(root.dataset.city);
@@ -20,7 +20,7 @@ const message = byId('message');
 const event = byId('event');
 const phone = matchMedia('(max-width: 760px)');
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
-const money = number => city.currency + number.toLocaleString('en-US');
+const money = number => formatMoney(number, city.currency);
 const formatDay = projection => 'Day ' + projection.day + '/' + city.days;
 let difficulty = 'classic';
 let quantity = 'max';
@@ -197,12 +197,13 @@ function renderChart() {
             for (const [key, value] of Object.entries({x1: x, y1: y, x2: left, y2: top})) line.setAttribute(key, value);
             routes.append(line);
         }
-        const target = moveButton(label, choice('go', {p: id}), 'max', here ? 'b on' : 'b');
+        const destination = choice('go', {p: id});
+        const target = here ? node('span', label, 'sd-current-place') : moveButton(label, destination);
         target.style.left = (left / 2.4) + '%';
         target.style.top = (top / 1.56) + '%';
         if (here) target.setAttribute('aria-current', 'location');
         map.append(target);
-        destinations.push(moveButton(label + (here ? ' (here)' : ''), choice('go', {p: id})));
+        destinations.push(moveButton(label + (here ? ' (here)' : ''), destination));
     }
     map.prepend(routes);
     body('chart').replaceChildren(map);
@@ -238,7 +239,11 @@ function renderOffice(key, entries, actions) {
         return;
     }
     const row = node('div', '', 'sd-actions');
-    for (const [label, type, qty] of actions) row.append(moveButton(label, choice(type), qty));
+    for (const [label, type, qty] of actions) {
+        const action = choice(type);
+        const cost = action.intent?.cost;
+        row.append(moveButton(cost === undefined ? label : label + ' ' + money(cost), action, qty));
+    }
     content.append(row);
 }
 
@@ -298,6 +303,16 @@ function renderEvent() {
     } else {
         canvas.hidden = true;
     }
+}
+
+function renderLedger(entries) {
+    const ledger = node('div', '', 'log');
+    for (const text of logNodes(entries)) {
+        const line = node('div');
+        line.append(text);
+        ledger.append(line);
+    }
+    return ledger;
 }
 
 function renderEndScreen(current) {
@@ -364,8 +379,9 @@ function renderEndScreen(current) {
     }
 
     renderFilters(seasonOptions());
+    const ledger = result.ledger.length ? [node('h3', 'Recent ledger'), renderLedger(result.ledger)] : [];
     lobby.replaceChildren(heading, node('p', 'Score · ' + money(result.score)), best,
-        node('h3', label + ' Top 10'), filters, board, button('Start ' + label + ' run', () => createRun(difficulty)));
+        ...ledger, node('h3', label + ' Top 10'), filters, board, button('Start ' + label + ' run', () => createRun(difficulty)));
     return loadBoard(list, selectedSeason);
 }
 
@@ -384,15 +400,8 @@ async function deskRender() {
         renderOffice('shark', [['Owed', money(current.debt)], ['Rate', (city.debtRate * 100) + '%/day']],
             [['Repay', 'repay'], ['Borrow up to ' + money(1000), 'borrow', '1000'], ['Clinic', 'heal'], ['Pistol', 'arm']]);
         renderOffice('bank', [['Saved', money(current.bank)]], [['Deposit all', 'deposit'], ['Withdraw', 'withdraw']]);
-        const ledger = node('div', '', 'log');
-        const entries = current.log;
-        for (const text of logNodes(entries)) {
-            const line = node('div');
-            line.append(text);
-            ledger.append(line);
-        }
         const log = body('log');
-        log.replaceChildren(ledger);
+        log.replaceChildren(renderLedger(current.log));
         log.scrollTop = log.scrollHeight;
     } else {
         menu('trade', []);
@@ -440,9 +449,9 @@ async function loadState(selected) {
     const url = new URL(root.dataset.stateUrl, location.href);
     url.searchParams.set('difficulty', selected);
     const response = await fetch(url, {cache: 'no-store'});
-    const latest = response.status === 404 ? null : await read(response);
+    const latest = await read(response);
     difficulty = selected;
-    projection = latest;
+    projection = latest.run === null ? null : latest;
     await deskRender();
 }
 

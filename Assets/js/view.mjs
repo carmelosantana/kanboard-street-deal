@@ -24,9 +24,14 @@ export function phoneOrder() {
 
 export function intentFor(button, qty) {
     if (button.disabled || !button.intent) return null;
-    const {max, ...intent} = button.intent;
+    const {max, cost, ...intent} = button.intent;
     if (max !== undefined) intent.n = qty === 'max' ? max : Math.min(Number(qty), max);
     return intent;
+}
+
+export function money(amount, currency) {
+    const sign = amount < 0 ? '−' : '';
+    return sign + currency + Math.abs(amount).toLocaleString('en-US');
 }
 
 export function endScreen(projection, top, best) {
@@ -39,6 +44,7 @@ export function endScreen(projection, top, best) {
         outcome: outcomes[projection.status],
         score: projection.netWorth,
         best: best?.score ?? null,
+        ledger: projection.log.slice(-5),
         lists: {humans: 'Humans', bots: 'Bots'},
         rows: top.slice(0, 10).map(({name, score, is_admin}) => ({name, score, mark: is_admin ? 'admin' : ''})),
     };

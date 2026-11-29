@@ -79,10 +79,27 @@ final class ProjectionTest extends TestCase
                 $intent['max'] = $maxima[$key];
                 unset($maxima[$key]);
             }
+            if ($key === 'arm') {
+                $intent['cost'] = 700;
+            }
             $expected[] = $intent;
         }
         $this->assertSame([], $maxima);
         $this->assertSame($expected, Projection::forClient($state, $this->pack, 1)['legal']);
+    }
+
+    public function testProjectsTheActualCostOfEachLegalPistolPurchase(): void
+    {
+        // D6. Kills omitting the projected price or using a flat price for every pistol.
+        $state = $this->state();
+        foreach ([400, 700, 1000] as $guns => $cost) {
+            $state->guns = $guns;
+            $legal = array_column(Projection::forClient($state, $this->pack, 1)['legal'], null, 't');
+            $this->assertSame(['t' => 'arm', 'cost' => $cost], $legal['arm']);
+            $armed = clone $state;
+            Engine::apply($armed, ['t' => 'arm'], $this->pack);
+            $this->assertSame($cost, $state->cash - $armed->cash);
+        }
     }
 
     public function testAmountMaximaRespectTheEngineInputLimit(): void

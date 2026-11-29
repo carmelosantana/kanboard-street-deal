@@ -116,7 +116,7 @@ final class RunModel extends Base
         return $this->projectRow($row);
     }
 
-    public function getOpenState(int $userId, ?string $difficulty): array
+    public function getOpenState(int $userId, ?string $difficulty): ?array
     {
         $this->forfeitIdle($this->now(), $userId);
         $sql = "SELECT id, version, status, state FROM streetdeal_runs WHERE user_id = ? AND status = 'open'";
@@ -127,7 +127,8 @@ final class RunModel extends Base
         }
         $sql .= ' ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT 1';
 
-        return $this->projectRow($this->execute($sql, $params)->fetch(PDO::FETCH_ASSOC));
+        $row = $this->execute($sql, $params)->fetch(PDO::FETCH_ASSOC);
+        return $row === false ? null : $this->projectRow($row);
     }
 
     public function act(int $userId, string $runId, int $version, string $requestId, array $intent, bool $isBot = false): array

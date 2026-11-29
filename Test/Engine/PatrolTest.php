@@ -111,7 +111,7 @@ final class PatrolTest extends TestCase
 
     public function testFightAtTheThresholdLosesAndGunsReduceDamage(): void
     {
-        // D6. Mutations: omit the extra-cop penalty, accept a roll at the threshold, or omit gun protection.
+        // D6. Mutations: omit the extra-cop penalty, gun protection, or the seized count in the ledger.
         $state = $this->state(['pending' => ['type' => 'patrol', 'fee' => 200, 'cops' => 3], 'guns' => 2]);
 
         $this->answer($state, 'fight', [0.60, 45]);
@@ -120,7 +120,7 @@ final class PatrolTest extends TestCase
         $this->assertSame(200, $state->cash);
         $this->assertSame(['weed' => 2, 'ludes' => 1], $state->hold);
         $this->assertNull($state->pending);
-        $this->assertOutcome($state, 'lost', '35 damage');
+        $this->assertOutcome($state, 'lost', '35 damage', '11 units');
     }
 
     public function testFightCapsWinChanceAndFloorsDamage(): void
@@ -154,7 +154,7 @@ final class PatrolTest extends TestCase
     public static function lethalAnswers(): array
     {
         return [
-            'fight lost' => ['fight', [0.90, 20], ['20 damage']],
+            'fight lost' => ['fight', [0.90, 20], ['20 damage', '11 units']],
             'run caught' => ['run', [0.55, 20], ['20 damage', '11 units']],
         ];
     }

@@ -19,10 +19,23 @@ final class RunControllerTest extends EndpointHarness
         $this->pdo->prepare('UPDATE streetdeal_runs SET updated_at = ? WHERE id = ?')
             ->execute([time() - 8 * 86400, $run['run']]);
 
-        $this->assertError(404, 'not_found', $this->callEndpoint(self::STATE));
+        $this->assertSame([200, ['run' => null]], $this->callEndpoint(self::STATE));
         [$row] = $this->runRows();
         $this->assertSame('forfeit', $row['status']);
         $this->assertSame($run['version'] + 1, (int) $row['version']);
+    }
+
+    // C1. Kills returning a 404 for an empty difficulty or ignoring an explicit run ID.
+    public function testStateDistinguishesNoOpenRunFromAnInaccessibleRunId(): void
+    {
+        $classic = $this->runs->create($this->player, 'classic', false);
+        $foreign = $this->runs->create($this->other, 'fair', false);
+
+        $this->assertSame([200, ['run' => null]], $this->callEndpoint(self::STATE, query: ['difficulty' => 'fair']));
+        $this->assertSame([200, $classic], $this->callEndpoint(self::STATE, query: ['run' => $classic['run']]));
+        foreach ([$foreign['run'], str_repeat('0', 32)] as $id) {
+            $this->assertError(404, 'not_found', $this->callEndpoint(self::STATE, query: ['run' => $id]));
+        }
     }
 
     // C13/C14. Kills accepting a move over the cap or omitting its endpoint audit.
@@ -131,7 +144,7 @@ final class RunControllerTest extends EndpointHarness
     public function testStateAndActOnlyExposeTheCallersRunAndMapConflicts(): void
     {
         $other = $this->runs->create($this->other, 'classic', false);
-        $this->assertError(404, 'not_found', $this->callEndpoint(self::STATE));
+        $this->assertSame([200, ['run' => null]], $this->callEndpoint(self::STATE));
         $this->assertError(404, 'not_found', $this->post(self::ACT, $this->move($other)));
         [$status, $run] = $this->post(self::NEW_RUN, ['difficulty' => 'classic']);
         $this->assertSame(200, $status);
@@ -149,7 +162,7 @@ final class RunControllerTest extends EndpointHarness
         $this->assertSame($before, $this->runRows());
 
         $this->pdo->exec("UPDATE streetdeal_runs SET status = 'forfeit'");
-        $this->assertError(404, 'not_found', $this->callEndpoint(self::STATE));
+        $this->assertSame([200, ['run' => null]], $this->callEndpoint(self::STATE));
     }
 
     // C13. Kills bypassing the act limiter, using the human bucket for bots or refilling too fast.

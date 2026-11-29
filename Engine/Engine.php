@@ -224,7 +224,7 @@ final class Engine
         return ($pack->health - $state->health) * $pack->healCost;
     }
 
-    private static function gunCost(State $state): int
+    public static function gunCost(State $state): int
     {
         return 400 + 300 * $state->guns;
     }
@@ -236,7 +236,7 @@ final class Engine
         if ($pending['type'] === 'patrol') {
             [$kind, $text] = self::answerPatrol($state, $pending, $answer, $pack, $rng);
         } else {
-            $cost = self::money($pack, $pending['cost']);
+            $cost = Events::money($pack, $pending['cost']);
             if ($answer === 'no') {
                 $kind = $pending['type'] . '_declined';
                 $text = sprintf($pack->text[$kind], $cost);
@@ -271,7 +271,7 @@ final class Engine
         switch ($answer) {
             case 'pay':
                 $state->cash -= $pending['fee'];
-                return ['paid', sprintf($pack->text['paid'], self::money($pack, $pending['fee']))];
+                return ['paid', sprintf($pack->text['paid'], Events::money($pack, $pending['fee']))];
             case 'run':
                 if ($rng->float() < 0.55) {
                     return ['escaped', $pack->text['escaped']];
@@ -284,7 +284,7 @@ final class Engine
                 if ($rng->float() < $winChance) {
                     $reward = 100 * $rng->int(5, 15) * $cops;
                     $state->cash += $reward;
-                    return ['win', sprintf($pack->text['win'], self::money($pack, $reward))];
+                    return ['win', sprintf($pack->text['win'], Events::money($pack, $reward))];
                 }
                 $damage = max(10, $rng->int(20, 45) - 5 * $state->guns);
                 break;
@@ -306,14 +306,8 @@ final class Engine
             }
         }
 
-        return $answer === 'run'
-            ? ['caught', sprintf($pack->text['caught'], $damage, $seized)]
-            : ['lost', sprintf($pack->text['lost'], $damage)];
-    }
-
-    private static function money(Pack $pack, int $amount): string
-    {
-        return $pack->currency . number_format($amount, 0, '.', ',');
+        $kind = $answer === 'run' ? 'caught' : 'lost';
+        return [$kind, sprintf($pack->text[$kind], $damage, $seized)];
     }
 
     private static function trade(State $state, string $action, string $good, int $quantity): void

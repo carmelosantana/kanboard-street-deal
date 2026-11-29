@@ -18,6 +18,9 @@ final class Projection
             if ($max !== null) {
                 $intent['max'] = $max;
             }
+            if ($intent['t'] === 'arm') {
+                $intent['cost'] = Engine::gunCost($state);
+            }
         }
         unset($intent);
 

@@ -34,6 +34,7 @@ final class RunController extends BaseController
 
     public function state(): void
     {
+        $run = $this->request->getStringParam('run', null);
         try {
             $userId = $this->userId();
             if ($this->request->getMethod() !== 'GET') {
@@ -44,9 +45,17 @@ final class RunController extends BaseController
             if ($difficulty !== null) {
                 $difficulty = $this->difficulty($difficulty);
             }
-            $this->response->json((new RunModel($this->container))->getOpenState($userId, $difficulty));
+            $runs = new RunModel($this->container);
+            if ($run !== null) {
+                if (!is_string($run) || preg_match('/\A[a-f0-9]{32}\z/', $run) !== 1) {
+                    throw new RunRejected('bad_request');
+                }
+                $this->response->json($runs->getState($userId, $run));
+                return;
+            }
+            $this->response->json($runs->getOpenState($userId, $difficulty) ?? ['run' => null]);
         } catch (RunRejected $e) {
-            $this->rejected($e, 'street-deal/run/state');
+            $this->rejected($e, 'street-deal/run/state', $run);
         }
     }
 

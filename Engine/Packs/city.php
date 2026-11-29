@@ -47,7 +47,7 @@ return [
         'paid' => 'You slip them %s. They look the other way.',
         'escaped' => 'You lose the cops in the alley.',
         'caught' => 'The cops catch you. You take %d damage and they seize %d units of cargo.',
-        'lost' => 'The cops win the fight. You take %d damage.',
+        'lost' => 'The cops win the fight. You take %d damage and they seize %d units of cargo.',
         'death' => 'You die and the run is over.',
         'coat_bought' => 'You buy the coat for %s and gain %d pockets.',
         'coat_declined' => 'You turn down the coat at %s.',

@@ -1,0 +1,53 @@
+<?php
+
+declare(strict_types=1);
+
+return [
+    'ruleset' => 'city-1',
+    'name' => 'Street Deal (1980s city)',
+    'currency' => '$',
+    'days' => 30,
+    'cash' => 1500,
+    'debt' => 4000,
+    'capacity' => 60,
+    'health' => 100,
+    'debtRate' => 0.06,
+    'bankRate' => 0.015,
+    'home' => 'les',
+    'healCost' => 40,
+    'goods' => [
+        ['id' => 'ludes', 'label' => 'Ludes', 'min' => 15, 'max' => 70],
+        ['id' => 'weed', 'label' => 'Weed', 'min' => 30, 'max' => 120],
+        ['id' => 'speed', 'label' => 'Speed', 'min' => 80, 'max' => 260],
+        ['id' => 'shrooms', 'label' => 'Shrooms', 'min' => 200, 'max' => 700],
+        ['id' => 'acid', 'label' => 'Acid', 'min' => 600, 'max' => 1800],
+        ['id' => 'pcp', 'label' => 'PCP', 'min' => 900, 'max' => 2600],
+        ['id' => 'heroin', 'label' => 'Heroin', 'min' => 4000, 'max' => 11000],
+        ['id' => 'coke', 'label' => 'Cocaine', 'min' => 12000, 'max' => 26000],
+    ],
+    'places' => [
+        ['id' => 'les', 'label' => 'Lower East Side', 'note' => 'bank · loan shark · clinic', 'risk' => 0.04],
+        ['id' => 'bronx', 'label' => 'South Bronx', 'note' => 'burned-out blocks', 'risk' => 0.10],
+        ['id' => 'harlem', 'label' => 'Harlem', 'note' => 'busy corners', 'risk' => 0.08],
+        ['id' => 'times', 'label' => 'Times Square', 'note' => 'neon, crowds, cops', 'risk' => 0.14],
+        ['id' => 'coney', 'label' => 'Coney Island', 'note' => 'end of the line', 'risk' => 0.06],
+        ['id' => 'queens', 'label' => 'Queens', 'note' => 'quiet, far', 'risk' => 0.05],
+    ],
+    'text' => [
+        'patrol' => 'A squad car screeches up and the cops jump out.',
+        'run' => 'Leg it down the alley',
+        'pay' => 'Slip them some cash',
+        'fight' => 'Shoot it out',
+        'crash' => 'Cops raided a stash house. %s is flooding the street!',
+        'spike' => 'A big bust dried up the %s. Buyers will pay anything.',
+        'mug' => 'A kid lifts your wallet on the subway.',
+        'hold' => 'A guy sells you a bigger trench coat: +%d pockets for %s.',
+        'gun' => 'A guy in a doorway offers you a pistol for %s.',
+        'win' => 'The cops scatter. You grab what they dropped: +%s.',
+        'paid' => 'You slip them %s. They look the other way.',
+        'heal' => 'Clinic',
+        'lender' => 'Loan shark',
+        'bank' => 'Bank',
+        'gunName' => 'pistol',
+    ],
+];

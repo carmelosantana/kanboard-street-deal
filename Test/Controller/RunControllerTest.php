@@ -19,10 +19,32 @@ final class RunControllerTest extends EndpointHarness
         $this->pdo->prepare('UPDATE streetdeal_runs SET updated_at = ? WHERE id = ?')
             ->execute([time() - 8 * 86400, $run['run']]);
 
-        $this->assertSame([200, ['run' => null]], $this->callEndpoint(self::STATE));
+        [$status, $state] = $this->callEndpoint(self::STATE);
+        $this->assertSame(200, $status);
+        $this->assertNull($state['run']);
+        $this->assertSame('forfeit', $state['last']['status']);
         [$row] = $this->runRows();
         $this->assertSame('forfeit', $row['status']);
         $this->assertSame($run['version'] + 1, (int) $row['version']);
+    }
+
+    // D12. Kills losing the end-of-run screen once the run closes, or showing a run from
+    // another difficulty, another player, or an older closed run.
+    public function testStateWithoutAnOpenRunReturnsTheCallersLatestClosedRun(): void
+    {
+        $older = $this->runs->create($this->player, 'classic', false);
+        $latest = $this->runs->create($this->player, 'classic', false);
+        $this->runs->create($this->player, 'fair', false);
+        $this->runs->create($this->other, 'classic', false);
+        $close = $this->pdo->prepare('UPDATE streetdeal_runs SET status = ?, updated_at = ?, finished_at = ? WHERE id = ?');
+        $close->execute(['forfeit', $this->now + 10, null, $older['run']]);
+        $close->execute(['dead', $this->now, $this->now + 20, $latest['run']]);
+        [, $closed] = $this->callEndpoint(self::STATE, query: ['run' => $latest['run']]);
+
+        $this->assertSame([200, ['run' => null, 'last' => $closed]], $this->callEndpoint(self::STATE, query: ['difficulty' => 'classic']));
+        $this->assertSame('dead', $closed['status']);
+        $this->assertSame([], $closed['legal']);
+        $this->assertSame('open', $this->callEndpoint(self::STATE, query: ['difficulty' => 'fair'])[1]['status']);
     }
 
     // C1. Kills returning a 404 for an empty difficulty or ignoring an explicit run ID.
@@ -31,7 +53,7 @@ final class RunControllerTest extends EndpointHarness
         $classic = $this->runs->create($this->player, 'classic', false);
         $foreign = $this->runs->create($this->other, 'fair', false);
 
-        $this->assertSame([200, ['run' => null]], $this->callEndpoint(self::STATE, query: ['difficulty' => 'fair']));
+        $this->assertSame([200, ['run' => null, 'last' => null]], $this->callEndpoint(self::STATE, query: ['difficulty' => 'fair']));
         $this->assertSame([200, $classic], $this->callEndpoint(self::STATE, query: ['run' => $classic['run']]));
         foreach ([$foreign['run'], str_repeat('0', 32)] as $id) {
             $this->assertError(404, 'not_found', $this->callEndpoint(self::STATE, query: ['run' => $id]));
@@ -144,7 +166,7 @@ final class RunControllerTest extends EndpointHarness
     public function testStateAndActOnlyExposeTheCallersRunAndMapConflicts(): void
     {
         $other = $this->runs->create($this->other, 'classic', false);
-        $this->assertSame([200, ['run' => null]], $this->callEndpoint(self::STATE));
+        $this->assertSame([200, ['run' => null, 'last' => null]], $this->callEndpoint(self::STATE));
         $this->assertError(404, 'not_found', $this->post(self::ACT, $this->move($other)));
         [$status, $run] = $this->post(self::NEW_RUN, ['difficulty' => 'classic']);
         $this->assertSame(200, $status);
@@ -162,7 +184,11 @@ final class RunControllerTest extends EndpointHarness
         $this->assertSame($before, $this->runRows());
 
         $this->pdo->exec("UPDATE streetdeal_runs SET status = 'forfeit'");
-        $this->assertSame([200, ['run' => null]], $this->callEndpoint(self::STATE));
+        [$status, $closed] = $this->callEndpoint(self::STATE);
+        $this->assertSame(200, $status);
+        $this->assertNull($closed['run']);
+        $this->assertContains($closed['last']['run'], [$run['run'], $fair['run']]);
+        $this->assertSame('forfeit', $closed['last']['status']);
     }
 
     // C13. Kills bypassing the act limiter, using the human bucket for bots or refilling too fast.

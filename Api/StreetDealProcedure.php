@@ -60,6 +60,7 @@ final class StreetDealProcedure extends Base
             ) {
                 throw new RunRejected('bad_request');
             }
+            RunModel::checkIntent($intent);
 
             $statement = $this->db->getConnection()->prepare(
                 'SELECT is_bot FROM streetdeal_runs WHERE id = ? AND user_id = ?',

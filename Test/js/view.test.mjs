@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {endScreen, intentFor, logNodes, marketRows, phoneOrder, scoreUrl, seasonOptions} from '../../Assets/js/view.mjs';
+import {deskProjection, endScreen, intentFor, logNodes, marketRows, phoneOrder, scoreUrl, seasonOptions} from '../../Assets/js/view.mjs';
 import * as view from '../../Assets/js/view.mjs';
 
 // Kills enabling a trade from cash, stock, or an intent for a different good.
@@ -218,4 +218,14 @@ test('the Desk refreshes the personal best and top ten for the selected season a
         {difficulty: 'classic', list: 'humans', season: 'city-2'},
         {difficulty: 'classic', list: 'bots', season: 'city-2'},
     ]);
+});
+
+// D12. Kills dropping the last closed run after a refresh, or drawing it over an open run.
+test('the Desk shows the latest closed run when there is no open run', () => {
+    const last = {run: 'a'.repeat(32), status: 'finished', netWorth: 900, log: []};
+    assert.equal(deskProjection({run: null, last}), last);
+    assert.equal(deskProjection({run: null, last: null}), null);
+    assert.equal(deskProjection({run: null}), null);
+    const open = {run: 'b'.repeat(32), status: 'open'};
+    assert.equal(deskProjection(open), open);
 });

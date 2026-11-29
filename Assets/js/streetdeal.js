@@ -4,7 +4,7 @@ const root = document.querySelector('#street-deal');
 const deskUrl = new URL(root.dataset.moduleUrl, location.href);
 const viewUrl = new URL(deskUrl);
 viewUrl.searchParams.set('asset', 'view');
-const {endScreen, intentFor, logNodes, marketRows, money: formatMoney, phoneOrder, scoreUrl, seasonOptions} = await import(viewUrl.href);
+const {deskProjection, endScreen, intentFor, logNodes, marketRows, money: formatMoney, phoneOrder, scoreUrl, seasonOptions} = await import(viewUrl.href);
 
 const byId = id => root.querySelector('#sd-' + id);
 const city = JSON.parse(root.dataset.city);
@@ -451,7 +451,7 @@ async function loadState(selected) {
     const response = await fetch(url, {cache: 'no-store'});
     const latest = await read(response);
     difficulty = selected;
-    projection = latest.run === null ? null : latest;
+    projection = deskProjection(latest);
     await deskRender();
 }
 

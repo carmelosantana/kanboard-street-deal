@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__.'/../EndpointHarness.php';
 
 use Kanboard\Core\Security\Role;
+use Kanboard\Plugin\StreetDeal\Model\RunRejected;
 use Kanboard\Plugin\StreetDeal\Model\ScoreModel;
 use Kanboard\Plugin\StreetDeal\Test\EndpointHarness;
 
@@ -42,22 +43,51 @@ final class AccountRulesTest extends EndpointHarness
         $this->assertSame(6, (int) $this->pdo->query('SELECT COUNT(*) FROM streetdeal_scores')->fetchColumn());
     }
 
-    // D16/C9. Kills omitting the sweep from scores, forfeiting active or terminal runs,
-    // or leaving a stale version eligible for a concurrent move.
-    public function testScoresReadForfeitsOnlyOpenRunsOfDisabledPlayers(): void
+    // D16. Kills leaving the forfeit to the lazy sweep, so a disable then re-enable keeps the run.
+    public function testDisablingAPlayerForfeitsTheirOpenRunsAtOnce(): void
+    {
+        $open = $this->runs->create($this->other, 'classic', false);
+        $finished = $this->runs->create($this->other, 'fair', false);
+        $this->finish($this->other, $finished['run']);
+        $active = $this->runs->create($this->player, 'classic', false);
+        $users = $this->container['userModel'];
+
+        $this->assertTrue($users->disable($this->other));
+        $this->assertTrue($users->enable($this->other));
+
+        $rows = array_column($this->runRows(), null, 'id');
+        $this->assertSame('forfeit', $rows[$open['run']]['status']);
+        $this->assertSame($open['version'] + 1, (int) $rows[$open['run']]['version']);
+        $this->assertNotNull($rows[$open['run']]['finished_at']);
+        $this->assertSame('finished', $rows[$finished['run']]['status']);
+        $this->assertSame('open', $rows[$active['run']]['status']);
+        try {
+            $this->runs->act($this->other, $open['run'], $open['version'], str_repeat('b', 32), ['t' => 'heal']);
+            $this->fail('Expected a conflict on the forfeited run');
+        } catch (RunRejected $e) {
+            $this->assertSame('conflict', $e->getMessage());
+        }
+    }
+
+    // D16/C9/C13. Kills writing on a scores read, or a sweep that forfeits active or terminal runs
+    // or leaves a stale version eligible for a concurrent move.
+    public function testSweepNotScoresReadForfeitsOpenRunsOfPlayersDisabledOutsideKanboard(): void
     {
         $active = $this->runs->create($this->player, 'classic', false);
         $open = $this->runs->create($this->other, 'classic', false);
         $finished = $this->runs->create($this->other, 'fair', false);
         $this->finish($this->other, $finished['run']);
-        $this->container['userModel']->disable($this->other);
+        $this->pdo->prepare('UPDATE users SET is_active = ? WHERE id = ?')->execute([0, $this->other]);
+        $before = $this->runRows();
 
         [$status, $scores] = $this->callEndpoint('street-deal/scores', query: [
             'difficulty' => 'classic', 'list' => 'humans', 'season' => 'city-0',
         ]);
         $this->assertSame(200, $status);
         $this->assertSame([], $scores['rows']);
+        $this->assertSame($before, $this->runRows());
 
+        $this->runs->forfeitInactive();
         $rows = array_column($this->runRows(), null, 'id');
         $this->assertSame('forfeit', $rows[$open['run']]['status']);
         $this->assertSame($open['version'] + 1, (int) $rows[$open['run']]['version']);
@@ -65,11 +95,12 @@ final class AccountRulesTest extends EndpointHarness
         $this->assertSame('finished', $rows[$finished['run']]['status']);
     }
 
-    // D16. Kills omitting the sweep from run/new or limiting it to the caller's difficulty.
-    public function testNewRunForfeitsOtherDisabledPlayersRuns(): void
+    // D16/C13. Kills omitting the sweep from run/new or limiting it to the caller's difficulty.
+    public function testNewRunSweepsOtherPlayersDisabledOutsideKanboard(): void
     {
         $other = $this->runs->create($this->other, 'fair', false);
-        $this->container['userModel']->disable($this->other);
+        $this->pdo->prepare('UPDATE users SET is_active = ? WHERE id = ?')->execute([0, $this->other]);
+        $this->container['db']->table('settings')->eq('option', 'streetdeal_sweep_at')->remove();
 
         [$status, $new] = $this->callEndpoint('street-deal/run/new', 'POST', [
             'difficulty' => 'classic', 'csrf_token' => $this->csrf,

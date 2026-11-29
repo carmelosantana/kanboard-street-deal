@@ -70,3 +70,7 @@ export function scoreUrl(deskUrl, difficulty, list, season) {
     if (season) url.searchParams.set('season', season);
     return url;
 }
+
+export function deskProjection(latest) {
+    return latest.run === null ? latest.last ?? null : latest;
+}

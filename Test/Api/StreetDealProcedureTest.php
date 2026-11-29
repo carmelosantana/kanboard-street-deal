@@ -48,6 +48,21 @@ final class StreetDealProcedureTest extends EndpointHarness
         $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM streetdeal_requests')->fetchColumn());
     }
 
+    // C6. Kills letting an unbounded intent string reach the run lookup or the rate limiter.
+    public function testApiRejectsLongIntentStringsBeforeLookingUpTheRun(): void
+    {
+        $missing = ['run' => str_repeat('0', 32), 'version' => 0];
+        foreach ([
+            ['t' => str_repeat('go', 5000)],
+            ['t' => 'go', 'p' => str_repeat('x', 33)],
+            ['t' => 'answer', 'v' => str_repeat('r', 1000)],
+            ['t' => 'buy', 'g' => str_repeat('g', 33), 'n' => 1],
+            [str_repeat('k', 33) => 1],
+        ] as $intent) {
+            $this->assertSame('bad_request', $this->rpc('streetDealAct', $this->move($missing, $intent))['error']['message']);
+        }
+    }
+
     // Core's unit harness omits the API provider. Register the real middleware and dispatcher.
     protected function setUp(): void
     {

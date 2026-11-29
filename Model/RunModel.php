@@ -16,6 +16,7 @@ use Kanboard\Plugin\StreetDeal\Engine\Pack;
 use Kanboard\Plugin\StreetDeal\Engine\Projection;
 use Kanboard\Plugin\StreetDeal\Engine\State;
 use PDO;
+use PDOException;
 use PDOStatement;
 use Pimple\Container;
 use Throwable;
@@ -25,6 +26,10 @@ final class RunModel extends Base
     public const IDLE_SECONDS = 7 * 86400;
     public const MAX_MOVES = 2000;
     public const RECEIPT_TTL = 86400;
+    public const SWEEP_SECONDS = 60;
+    public const MAX_INTENT_STRING = 32;
+    private const INTENT_FIELDS = ['t', 'g', 'p', 'v', 'n'];
+    private const SWEEP_SETTING = 'streetdeal_sweep_at';
 
     /** The clock returns Unix time in seconds. */
     public function __construct(Container $container, private readonly ?Closure $clock = null)
@@ -46,7 +51,7 @@ final class RunModel extends Base
         $state = Engine::newRun($pack, $preset, $rng);
         $response = ['run' => $id] + Projection::forClient($state, $pack, 0);
 
-        $this->forfeitInactive();
+        $this->sweepIfDue();
         $this->db->startTransaction();
         try {
             // Serialize restarts on the player's existing row, even when they have no run yet.
@@ -87,6 +92,58 @@ final class RunModel extends Base
              WHERE status = 'open' AND user_id IN (SELECT id FROM users WHERE is_active = FALSE)",
             [$now],
         );
+    }
+
+    /** Runs the lifecycle sweep at most once per SWEEP_SECONDS across all requests. */
+    public function sweepIfDue(): bool
+    {
+        $now = $this->now();
+        $option = $this->db->escapeIdentifier('option');
+        $last = $this->execute("SELECT value FROM settings WHERE $option = ?", [self::SWEEP_SETTING])->fetchColumn();
+        if ($last === false) {
+            try {
+                $this->execute("INSERT INTO settings ($option, value) VALUES (?, ?)", [self::SWEEP_SETTING, (string) $now]);
+            } catch (PDOException) {
+                // Another request claimed the first sweep.
+                return false;
+            }
+        } elseif ($now - (int) $last < self::SWEEP_SECONDS && (int) $last <= $now) {
+            return false;
+        } elseif ($this->execute(
+            "UPDATE settings SET value = ? WHERE $option = ? AND value = ?",
+            [(string) $now, self::SWEEP_SETTING, $last],
+        )->rowCount() !== 1) {
+            return false;
+        }
+
+        $this->forfeitInactive();
+        return true;
+    }
+
+    /** D16. Forfeits a player's open runs when Kanboard disables them, before any re-enable. */
+    public function forfeitUser(int $userId): int
+    {
+        $now = $this->now();
+        return $this->execute(
+            "UPDATE streetdeal_runs SET status = 'forfeit', version = version + 1, updated_at = ?, finished_at = ?
+             WHERE user_id = ? AND status = 'open'",
+            [$now, $now, $userId],
+        )->rowCount();
+    }
+
+    /** C6. Bounds an intent's width, keys and string lengths before any lookup. */
+    public static function checkIntent(array $intent): void
+    {
+        if (count($intent) > 3) {
+            throw new RunRejected('bad_request');
+        }
+        foreach ($intent as $key => $value) {
+            if (!in_array($key, self::INTENT_FIELDS, true) || !is_scalar($value)
+                || (is_string($value) && strlen($value) > self::MAX_INTENT_STRING)
+            ) {
+                throw new RunRejected('bad_request');
+            }
+        }
     }
 
     public function expireIdle(?int $now = null): int
@@ -131,15 +188,26 @@ final class RunModel extends Base
         return $row === false ? null : $this->projectRow($row);
     }
 
+    /** D12. The caller's most recently closed run, so the end-of-run screen survives a refresh. */
+    public function getLastClosedState(int $userId, ?string $difficulty): ?array
+    {
+        $sql = "SELECT id, version, status, state FROM streetdeal_runs WHERE user_id = ? AND status <> 'open'";
+        $params = [$userId];
+        if ($difficulty !== null) {
+            $sql .= ' AND difficulty = ?';
+            $params[] = $difficulty;
+        }
+        $sql .= ' ORDER BY COALESCE(finished_at, updated_at) DESC, created_at DESC, id DESC LIMIT 1';
+
+        $row = $this->execute($sql, $params)->fetch(PDO::FETCH_ASSOC);
+        return $row === false ? null : $this->projectRow($row);
+    }
+
     public function act(int $userId, string $runId, int $version, string $requestId, array $intent, bool $isBot = false): array
     {
-        if (count($intent) > 3 || preg_match('/\A[a-f0-9]{32}\z/', $requestId) !== 1) {
+        self::checkIntent($intent);
+        if (preg_match('/\A[a-f0-9]{32}\z/', $requestId) !== 1) {
             throw new RunRejected('bad_request');
-        }
-        foreach ($intent as $value) {
-            if (!is_scalar($value)) {
-                throw new RunRejected('bad_request');
-            }
         }
 
         $row = $this->execute(

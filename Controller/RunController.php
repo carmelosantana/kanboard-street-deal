@@ -53,7 +53,8 @@ final class RunController extends BaseController
                 $this->response->json($runs->getState($userId, $run));
                 return;
             }
-            $this->response->json($runs->getOpenState($userId, $difficulty) ?? ['run' => null]);
+            $this->response->json($runs->getOpenState($userId, $difficulty)
+                ?? ['run' => null, 'last' => $runs->getLastClosedState($userId, $difficulty)]);
         } catch (RunRejected $e) {
             $this->rejected($e, 'street-deal/run/state', $run);
         }
@@ -78,6 +79,7 @@ final class RunController extends BaseController
             ) {
                 throw new RunRejected('bad_request');
             }
+            RunModel::checkIntent((array) $intent);
 
             $statement = $this->db->getConnection()->prepare('SELECT is_bot FROM streetdeal_runs WHERE id = ? AND user_id = ?');
             $statement->execute([$run, $userId]);

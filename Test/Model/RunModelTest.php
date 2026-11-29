@@ -104,25 +104,58 @@ final class RunModelTest extends Base
         $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM streetdeal_scores')->fetchColumn());
     }
 
-    // C13. Kills omitting the lazy sweep from run creation.
-    public function testCreatingARunExpiresIdleRunsAcrossPlayers(): void
+    // C13. Kills omitting the lazy sweep from run creation, sweeping on every creation, or never again.
+    public function testRunCreationSweepsIdleRunsAcrossPlayersAtMostOncePerMinute(): void
     {
-        $idle = $this->runs->create($this->otherUserId, 'fair', false);
-        $this->setUpdatedAt($idle['run'], time() - 8 * 86400);
+        $now = time();
+        $runs = new RunModel($this->container, static function () use (&$now): int {
+            return $now;
+        });
+        $idle = $runs->create($this->otherUserId, 'fair', false);
+        $this->setUpdatedAt($idle['run'], $now - 8 * 86400);
 
-        $this->runs->create($this->userId, 'classic', false);
+        $runs->create($this->userId, 'classic', false);
+        $now += 59;
+        $runs->create($this->userId, 'fair', false);
+        $this->assertSame('open', $this->row($idle['run'])['status']);
 
+        $now += 1;
+        $runs->create($this->userId, 'classic', false);
         $this->assertSame('forfeit', $this->row($idle['run'])['status']);
     }
 
-    // C13. Kills omitting the lazy sweep from leaderboard reads.
-    public function testReadingTopScoresExpiresIdleRuns(): void
+    // C13. Kills writing anything on a leaderboard read.
+    public function testReadingTopScoresChangesNoRuns(): void
     {
         $idle = $this->runs->create($this->userId, 'classic', false);
         $this->setUpdatedAt($idle['run'], time() - 8 * 86400);
+        $disabled = $this->runs->create($this->otherUserId, 'classic', false);
+        $this->pdo->prepare('UPDATE users SET is_active = ? WHERE id = ?')->execute([0, $this->otherUserId]);
+        $this->container['db']->table('settings')->eq('option', 'streetdeal_sweep_at')->remove();
 
         $this->assertSame([], (new ScoreModel($this->container))->top('classic', 'city-1', 'humans'));
-        $this->assertSame('forfeit', $this->row($idle['run'])['status']);
+        $this->assertSame('open', $this->row($idle['run'])['status']);
+        $this->assertSame('open', $this->row($disabled['run'])['status']);
+        $this->assertFalse($this->container['db']->table('settings')->eq('option', 'streetdeal_sweep_at')->findOneColumn('value'));
+    }
+
+    // C6. Kills letting an unbounded string or an unknown key reach the run lookup.
+    public function testLongIntentStringsAndUnknownKeysAreRejectedBeforeTheRunLookup(): void
+    {
+        $missing = str_repeat('0', 32);
+        foreach ([
+            ['t' => str_repeat('go', 5000)],
+            ['t' => 'go', 'p' => str_repeat('x', 33)],
+            ['t' => 'answer', 'v' => str_repeat('r', 1000)],
+            ['t' => 'buy', 'g' => str_repeat('g', 33), 'n' => 1],
+            [str_repeat('k', 33) => 1],
+            ['t' => 'deposit', 'x' => 1],
+        ] as $intent) {
+            $this->assertRejected('bad_request', fn () => $this->runs->act($this->userId, $missing, 0, self::REQUEST, $intent));
+        }
+        $this->assertRejected('not_found', fn () => $this->runs->act(
+            $this->userId, $missing, 0, self::REQUEST, ['t' => 'go', 'p' => str_repeat('x', 32)]
+        ));
     }
 
     // C9. Kills looking up a saved response before checking who owns the run.

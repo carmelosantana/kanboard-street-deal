@@ -5,6 +5,7 @@ namespace Kanboard\Plugin\StreetDeal;
 use Kanboard\Core\Plugin\Base;
 use Kanboard\Plugin\StreetDeal\Api\StreetDealProcedure;
 use Kanboard\Plugin\StreetDeal\Model\AgentFilter;
+use Kanboard\Plugin\StreetDeal\Model\ForfeitingUserModel;
 use Kanboard\Plugin\StreetDeal\Model\RateLimiter;
 
 class Plugin extends Base
@@ -14,6 +15,11 @@ class Plugin extends Base
         // Kanboard's plugin loader migrates Schema/ before calling initialize().
         $this->container['streetDealRateLimiter'] = static fn ($container) => new RateLimiter($container);
         $this->container['streetDealAgentFilter'] = static fn ($container) => new AgentFilter($container);
+        // D16. Kanboard fires no event on disable, so wrap the user model to forfeit open runs at once.
+        if (!isset($this->container['streetDealForfeitsOnDisable'])) {
+            $this->container['streetDealForfeitsOnDisable'] = true;
+            $this->container->extend('userModel', static fn ($users, $container) => new ForfeitingUserModel($container));
+        }
         if (isset($this->container['api'])) {
             $this->api->getProcedureHandler()->withObject(new StreetDealProcedure($this->container));
         }
@@ -40,7 +46,7 @@ class Plugin extends Base
 
     public function getPluginVersion(): string
     {
-        return '1.0.0';
+        return '1.0.1';
     }
 
     public function getPluginAuthor(): string

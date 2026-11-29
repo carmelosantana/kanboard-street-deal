@@ -16,7 +16,7 @@ final class ScoreModel extends Base
     {
         $isBot = self::botFlag($list);
 
-        (new RunModel($this->container))->forfeitInactive();
+        // Reads stay read-only; run creation owns the throttled lifecycle sweep.
         $activeUsers = $ruleset === Pack::load('city')->ruleset
             ? 'JOIN users u ON u.id = s.user_id AND u.is_active = TRUE'
             : '';

@@ -3,10 +3,12 @@
 namespace Kanboard\Plugin\StreetDeal;
 
 use Kanboard\Core\Plugin\Base;
+use Kanboard\Model\UserModel;
 use Kanboard\Plugin\StreetDeal\Api\StreetDealProcedure;
 use Kanboard\Plugin\StreetDeal\Model\AgentFilter;
 use Kanboard\Plugin\StreetDeal\Model\ForfeitingUserModel;
 use Kanboard\Plugin\StreetDeal\Model\RateLimiter;
+use Pimple\Exception\FrozenServiceException;
 
 class Plugin extends Base
 {
@@ -15,10 +17,16 @@ class Plugin extends Base
         // Kanboard's plugin loader migrates Schema/ before calling initialize().
         $this->container['streetDealRateLimiter'] = static fn ($container) => new RateLimiter($container);
         $this->container['streetDealAgentFilter'] = static fn ($container) => new AgentFilter($container);
-        // D16. Kanboard fires no event on disable, so wrap the user model to forfeit open runs at once.
+        // D16. Kanboard fires no event on disable, so swap the stock user model for one that forfeits open runs
+        // at once. Another plugin's user model, or one already resolved, is kept; the lazy sweep still covers it.
         if (!isset($this->container['streetDealForfeitsOnDisable'])) {
             $this->container['streetDealForfeitsOnDisable'] = true;
-            $this->container->extend('userModel', static fn ($users, $container) => new ForfeitingUserModel($container));
+            try {
+                $this->container->extend('userModel', static fn ($users, $container) => get_class($users) === UserModel::class
+                    ? new ForfeitingUserModel($container)
+                    : $users);
+            } catch (FrozenServiceException) {
+            }
         }
         if (isset($this->container['api'])) {
             $this->api->getProcedureHandler()->withObject(new StreetDealProcedure($this->container));

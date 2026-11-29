@@ -3,7 +3,8 @@
 ## 1.0.1 — 2026-11-29
 
 - Disabling a user forfeits their open runs at once, so re-enabling them before the next sweep no longer gives
-  the run back (D16).
+  the run back, and a run can't start for a user disabled mid-request (D16). If another plugin already supplies
+  Kanboard's user model, Street Deal keeps it and the sweep forfeits instead.
 - Moves with an unknown key or a string over 32 bytes are rejected before the run is looked up, on the web
   endpoint and over JSON-RPC.
 - Score reads no longer write. The lifecycle sweep (idle runs, out-of-band disabled users, old receipts) runs

@@ -158,6 +158,37 @@ final class RunModelTest extends Base
         ));
     }
 
+    // D16. Kills starting a run for a player disabled after their request was authenticated.
+    public function testCreateRejectsADisabledPlayerAfterTakingTheLock(): void
+    {
+        $this->pdo->prepare('UPDATE users SET is_active = ? WHERE id = ?')->execute([0, $this->userId]);
+
+        $this->assertRejected('forbidden', fn () => $this->runs->create($this->userId, 'classic', false));
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM streetdeal_runs')->fetchColumn());
+    }
+
+    // C13. Kills treating a lost first-sweep race as an error.
+    public function testLosingTheFirstSweepClaimSkipsTheSweep(): void
+    {
+        $this->sqliteOnly();
+        $this->pdo->exec("CREATE TRIGGER streetdeal_claim_race BEFORE INSERT ON settings
+            WHEN NEW.option = 'streetdeal_sweep_at' AND NOT EXISTS (SELECT 1 FROM settings WHERE option = 'streetdeal_sweep_at')
+            BEGIN INSERT INTO settings (option, value) VALUES ('streetdeal_sweep_at', '1'); END");
+
+        $this->assertFalse($this->runs->sweepIfDue());
+    }
+
+    // C13. Kills swallowing failures other than a lost claim race.
+    public function testOtherSweepClaimFailuresPropagate(): void
+    {
+        $this->sqliteOnly();
+        $this->pdo->exec("CREATE TRIGGER streetdeal_claim_broken BEFORE INSERT ON settings
+            WHEN NEW.option = 'streetdeal_sweep_at' BEGIN SELECT * FROM streetdeal_missing_table; END");
+
+        $this->expectException(PDOException::class);
+        $this->runs->sweepIfDue();
+    }
+
     // C9. Kills looking up a saved response before checking who owns the run.
     public function testOnlyTheOwnerCanActOrReplay(): void
     {
@@ -354,6 +385,13 @@ final class RunModelTest extends Base
         }
         $this->assertSame($row, $this->row($run['run']));
         $this->assertSame(0, $this->requestCount());
+    }
+
+    private function sqliteOnly(): void
+    {
+        if (DB_DRIVER !== 'sqlite') {
+            $this->markTestSkipped('Uses SQLite triggers to force the race');
+        }
     }
 
     private function assertRejected(string $code, callable $act): void

@@ -56,6 +56,11 @@ final class RunModel extends Base
         try {
             // Serialize restarts on the player's existing row, even when they have no run yet.
             $this->execute('UPDATE users SET id = id WHERE id = ?', [$userId]);
+            // D16. A disable that landed after authentication has already forfeited; start nothing new.
+            $active = $this->execute('SELECT COUNT(*) FROM users WHERE id = ? AND is_active = TRUE', [$userId])->fetchColumn();
+            if ((int) $active !== 1) {
+                throw new RunRejected('forbidden');
+            }
             $now = $this->now();
             // The row status is authoritative for lifecycle changes outside a game move.
             $this->execute(
@@ -103,8 +108,11 @@ final class RunModel extends Base
         if ($last === false) {
             try {
                 $this->execute("INSERT INTO settings ($option, value) VALUES (?, ?)", [self::SWEEP_SETTING, (string) $now]);
-            } catch (PDOException) {
-                // Another request claimed the first sweep.
+            } catch (PDOException $e) {
+                // Integrity violation (SQLSTATE class 23): another request claimed the first sweep.
+                if (!str_starts_with((string) $e->getCode(), '23')) {
+                    throw $e;
+                }
                 return false;
             }
         } elseif ($now - (int) $last < self::SWEEP_SECONDS && (int) $last <= $now) {

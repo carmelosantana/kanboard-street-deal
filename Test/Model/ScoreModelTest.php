@@ -16,6 +16,8 @@ final class ScoreModelTest extends Base
     private const REQUEST = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const DECLINE = ['t' => 'answer', 'v' => 'no'];
 
+    use \Kanboard\Plugin\StreetDeal\Test\ReleasesConnection;
+
     private PDO $pdo;
     private UserModel $users;
     private RunModel $runs;

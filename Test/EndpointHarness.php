@@ -19,6 +19,8 @@ abstract class EndpointHarness extends Base
 {
     protected const PLAYER_NAME = '<img src=x onerror=1>';
 
+    use \Kanboard\Plugin\StreetDeal\Test\ReleasesConnection;
+
     protected PDO $pdo;
     protected int $player;
     protected int $other;

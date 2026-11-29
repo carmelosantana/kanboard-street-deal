@@ -14,6 +14,8 @@ class SchemaTest extends Base
     private const OTHER_REQUEST_ID = '33333333333333333333333333333333';
     private const NOW = 1_800_000_000;
 
+    use \Kanboard\Plugin\StreetDeal\Test\ReleasesConnection;
+
     private PDO $pdo;
     private int $userId;
 

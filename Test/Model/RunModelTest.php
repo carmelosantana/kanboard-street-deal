@@ -22,6 +22,8 @@ final class RunModelTest extends Base
     private const OTHER_REQUEST = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     private const DEPOSIT = ['t' => 'deposit', 'n' => 100];
 
+    use \Kanboard\Plugin\StreetDeal\Test\ReleasesConnection;
+
     private PDO $pdo;
     private RunModel $runs;
     private int $userId;

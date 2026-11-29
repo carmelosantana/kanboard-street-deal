@@ -34,6 +34,7 @@ final class RunModel extends Base
         $state = Engine::newRun($pack, $preset, $rng);
         $response = ['run' => $id] + Projection::forClient($state, $pack, 0);
 
+        $this->forfeitInactive();
         $this->db->startTransaction();
         try {
             // Serialize restarts on the player's existing row, even when they have no run yet.
@@ -63,6 +64,15 @@ final class RunModel extends Base
         }
 
         return $response;
+    }
+
+    public function forfeitInactive(): void
+    {
+        $this->execute(
+            "UPDATE streetdeal_runs SET status = 'forfeit', version = version + 1, updated_at = ?
+             WHERE status = 'open' AND user_id IN (SELECT id FROM users WHERE is_active = FALSE)",
+            [time()],
+        );
     }
 
     public function act(int $userId, string $runId, int $version, string $requestId, array $intent): array

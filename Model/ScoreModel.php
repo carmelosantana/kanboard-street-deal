@@ -6,6 +6,7 @@ namespace Kanboard\Plugin\StreetDeal\Model;
 
 use InvalidArgumentException;
 use Kanboard\Core\Base;
+use Kanboard\Plugin\StreetDeal\Engine\Pack;
 use PDO;
 
 final class ScoreModel extends Base
@@ -19,19 +20,25 @@ final class ScoreModel extends Base
             default => throw new InvalidArgumentException('Unknown score list'),
         };
 
+        (new RunModel($this->container))->forfeitInactive();
+        $activeUsers = $ruleset === Pack::load('city')->ruleset
+            ? 'JOIN users u ON u.id = s.user_id AND u.is_active = TRUE'
+            : '';
+
         $statement = $this->db->getConnection()->prepare(
-            'SELECT name, score, day, finished_at, is_admin
+            "SELECT name, score, day, finished_at, is_admin
              FROM (
-                 SELECT run_id, name, score, day, finished_at, is_admin,
+                 SELECT s.run_id, s.name, s.score, s.day, s.finished_at, s.is_admin,
                         ROW_NUMBER() OVER (
-                            PARTITION BY user_id ORDER BY score DESC, finished_at ASC, run_id ASC
+                            PARTITION BY s.user_id ORDER BY s.score DESC, s.finished_at ASC, s.run_id ASC
                         ) AS player_rank
-                 FROM streetdeal_scores
-                 WHERE difficulty = ? AND ruleset = ? AND is_bot = ?
+                 FROM streetdeal_scores s
+                 $activeUsers
+                 WHERE s.difficulty = ? AND s.ruleset = ? AND s.is_bot = ?
              ) ranked
              WHERE player_rank = 1
              ORDER BY score DESC, finished_at ASC, run_id ASC
-             LIMIT 10',
+             LIMIT 10",
         );
         $statement->execute([$difficulty, $ruleset, $isBot]);
         $rows = $statement->fetchAll(PDO::FETCH_ASSOC);

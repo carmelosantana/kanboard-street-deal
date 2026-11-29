@@ -138,6 +138,95 @@ final class RunModelTest extends Base
         $this->assertSame($row, $this->row($run['run']));
     }
 
+    // C9/C13. Kills dropping the move cap, making it inclusive, or applying it before replay.
+    public function testRunAcceptsTwoThousandMovesAndNoMore(): void
+    {
+        $run = $this->runs->create($this->userId, 'classic', true);
+        for ($move = 1; $move <= 2000; $move++) {
+            $version = $run['version'];
+            $request = sprintf('%032x', $move);
+            $intent = ['t' => $move % 2 ? 'deposit' : 'withdraw', 'n' => 1];
+            $run = $this->runs->act($this->userId, $run['run'], $version, $request, $intent);
+        }
+        $this->assertSame(2000, $run['version']);
+        $before = $this->row($run['run']);
+        $this->assertSame($run, $this->runs->act($this->userId, $run['run'], $version, $request, $intent));
+        $this->assertRejected('conflict', fn () => $this->runs->act(
+            $this->userId, $run['run'], $run['version'], self::REQUEST, self::DEPOSIT
+        ));
+        $this->assertSame($before, $this->row($run['run']));
+        $this->assertSame(2000, $this->requestCount());
+    }
+
+    // C9/C13. Kills pruning open receipts by their own age or by the run's updated_at alone.
+    public function testSweepKeepsOpenReceiptsAndPrunesClosedReceiptsAfterOneDay(): void
+    {
+        $now = 1_800_000_000;
+        $runs = new RunModel($this->container, function () use (&$now): int { return $now; });
+        $open = $runs->create($this->userId, 'fair', false);
+        $openMove = $runs->act($this->userId, $open['run'], $open['version'], self::REQUEST, self::DEPOSIT);
+        $finished = $runs->create($this->userId, 'classic', false);
+        $state = json_decode($this->row($finished['run'])['state'], true, flags: JSON_THROW_ON_ERROR);
+        $state['day'] = 30;
+        $state['pending'] = ['type' => 'coat', 'cost' => 400, 'capacity' => 20];
+        $this->pdo->prepare('UPDATE streetdeal_runs SET state = ? WHERE id = ?')
+            ->execute([json_encode($state, JSON_THROW_ON_ERROR), $finished['run']]);
+        $intent = ['t' => 'answer', 'v' => 'no'];
+        $lastMove = $runs->act($this->userId, $finished['run'], $finished['version'], self::REQUEST, $intent);
+        $this->assertSame('finished', $lastMove['status']);
+        $this->setUpdatedAt($finished['run'], $now - 100);
+
+        $now += 86400;
+        $runs->forfeitInactive();
+        $this->assertSame(2, $this->requestCount());
+        $this->assertSame($lastMove, $runs->act($this->userId, $finished['run'], $finished['version'], self::REQUEST, $intent));
+        $now++;
+        $runs->forfeitInactive();
+        $this->assertSame(1, $this->requestCount());
+        $this->assertSame($openMove, $runs->act($this->userId, $open['run'], $open['version'], self::REQUEST, self::DEPOSIT));
+        $this->assertRejected('conflict', fn () => $runs->act(
+            $this->userId, $finished['run'], $finished['version'], self::REQUEST, $intent
+        ));
+    }
+
+    // C13. Kills checking idle age only at read time, before the conditional write.
+    public function testActForfeitsARunThatExpiresBeforeTheWrite(): void
+    {
+        $now = 1_800_000_000;
+        $runs = new RunModel($this->container, static fn (): int => $now);
+        $run = $runs->create($this->userId, 'classic', false);
+        $now += 7 * 86400;
+        $before = $this->row($run['run']);
+        $clockReads = 0;
+        $runs = new RunModel($this->container, static function () use ($now, &$clockReads): int {
+            return $now + min($clockReads++, 1);
+        });
+
+        $this->assertRejected('conflict', fn () => $runs->act(
+            $this->userId, $run['run'], $run['version'], self::REQUEST, self::DEPOSIT
+        ));
+        $this->assertSame($before['state'], $this->row($run['run'])['state']);
+        $this->assertSame('forfeit', $this->row($run['run'])['status']);
+        $this->assertSame($now + 1, (int) $this->row($run['run'])['finished_at']);
+        $this->assertSame(0, $this->requestCount());
+    }
+
+    // C13. Kills skipping idle expiry on state reads or returning the serialized open status.
+    public function testStateReadForfeitsOnlyAfterTheIdleCutoff(): void
+    {
+        $now = 1_800_000_000;
+        $runs = new RunModel($this->container, function () use (&$now): int { return $now; });
+        $run = $runs->create($this->userId, 'classic', false);
+        $now += 7 * 86400;
+        $this->assertSame($run, $runs->getState($this->userId, $run['run']));
+        $now++;
+        $state = $runs->getState($this->userId, $run['run']);
+        $this->assertSame('forfeit', $state['status']);
+        $this->assertSame([], $state['legal']);
+        $this->assertSame($run['version'] + 1, $state['version']);
+        $this->assertSame($now, (int) $this->row($run['run'])['finished_at']);
+    }
+
     // C9. Kills applying an exact retry twice or comparing the current version before replaying.
     public function testExactRetryReturnsOriginalResponseAfterASecondMove(): void
     {

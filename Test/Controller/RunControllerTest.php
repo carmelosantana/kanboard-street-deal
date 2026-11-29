@@ -12,6 +12,37 @@ final class RunControllerTest extends EndpointHarness
     private const ACT = 'street-deal/run/act';
     private const STATE = 'street-deal/run/state';
 
+    // C13. Kills projecting an idle open run before forfeiting it.
+    public function testStateForfeitsIdleRunBeforeLookingForAnOpenRun(): void
+    {
+        $run = $this->runs->create($this->player, 'classic', false);
+        $this->pdo->prepare('UPDATE streetdeal_runs SET updated_at = ? WHERE id = ?')
+            ->execute([time() - 8 * 86400, $run['run']]);
+
+        $this->assertError(404, 'not_found', $this->callEndpoint(self::STATE));
+        [$row] = $this->runRows();
+        $this->assertSame('forfeit', $row['status']);
+        $this->assertSame($run['version'] + 1, (int) $row['version']);
+    }
+
+    // C13/C14. Kills accepting a move over the cap or omitting its endpoint audit.
+    public function testActAuditsMoveLimitConflict(): void
+    {
+        $run = $this->runs->create($this->player, 'classic', true);
+        $receipt = $this->pdo->prepare(
+            'INSERT INTO streetdeal_requests (run_id, request_id, response, created_at) VALUES (?, ?, ?, ?)'
+        );
+        for ($move = 1; $move <= 2000; $move++) {
+            $receipt->execute([$run['run'], sprintf('%032x', $move), '{}', time()]);
+        }
+        $this->pdo->prepare('UPDATE streetdeal_runs SET version = 2000 WHERE id = ?')->execute([$run['run']]);
+        $run['version'] = 2000;
+        $this->captureAudit();
+
+        $this->assertError(409, 'conflict', $this->post(self::ACT, $this->move($run, 2001)));
+        $this->assertAudit("streetdeal conflict user={$this->player} run={$run['run']} route=".self::ACT);
+    }
+
     // C14. Kills dropping an audit event or logging raw inputs, state or credentials.
     public function testWebRejectionsEmitOneMinimalAuditLineEach(): void
     {

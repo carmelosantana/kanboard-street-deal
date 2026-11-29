@@ -28,19 +28,46 @@ class SchemaTest extends Base
         $this->userId = (new UserModel($this->container))->create(['username' => 'streetdeal-player']);
     }
 
-    // D16. Kills removing ON DELETE CASCADE from runs or linking scores to the user or run with a foreign key.
+    // D16. Kills removing either ON DELETE CASCADE or linking scores to the user or run with a foreign key.
     public function testVersionOneCreatesTablesAndKeepsScoresAfterUserDeletion(): void
     {
         $this->assertSame(1, Schema\VERSION);
         $this->insertRun(self::RUN_ID);
         $this->insertScore();
+        $this->pdo->prepare(
+            'INSERT INTO streetdeal_requests (run_id, request_id, response, created_at) VALUES (?, ?, ?, ?)'
+        )->execute([self::RUN_ID, self::REQUEST_ID, '{}', self::NOW]);
         $this->pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$this->userId]);
 
         $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM streetdeal_runs')->fetchColumn());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM streetdeal_requests')->fetchColumn());
         $score = $this->pdo->query('SELECT user_id, name, score FROM streetdeal_scores')->fetch(PDO::FETCH_ASSOC);
         $this->assertSame($this->userId, (int) $score['user_id']);
         $this->assertSame('Player at finish', $score['name']);
         $this->assertSame(3_000_000_000, (int) $score['score']);
+    }
+
+    // C9/C13. Kills removing a maintenance or leaderboard index or changing its column order.
+    public function testSqliteIndexesCoverMaintenanceAndLeaderboardQueries(): void
+    {
+        if (DB_DRIVER !== 'sqlite') {
+            $this->markTestSkipped('Uses SQLite index introspection');
+        }
+
+        foreach ([
+            'streetdeal_runs' => [['status', 'updated_at'], ['user_id', 'status', 'difficulty']],
+            'streetdeal_requests' => [['created_at']],
+            'streetdeal_scores' => [['difficulty', 'ruleset', 'is_bot', 'score']],
+        ] as $table => $expected) {
+            $indexes = [];
+            foreach ($this->pdo->query("PRAGMA index_list($table)")->fetchAll(PDO::FETCH_ASSOC) as $index) {
+                $name = $this->pdo->quote($index['name']);
+                $indexes[] = $this->pdo->query("PRAGMA index_info($name)")->fetchAll(PDO::FETCH_COLUMN, 2);
+            }
+            foreach ($expected as $columns) {
+                $this->assertContains($columns, $indexes);
+            }
+        }
     }
 
     // C10. Kills dropping UNIQUE from streetdeal_scores.run_id.

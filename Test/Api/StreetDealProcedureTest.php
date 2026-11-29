@@ -18,6 +18,36 @@ final class StreetDealProcedureTest extends EndpointHarness
     private const USER_TOKEN = 'streetdeal-test-user-token';
     private const REQUEST_ID = '00000000000000000000000000000001';
 
+    // C13. Kills returning open state or accepting a new move on a directly accessed idle run.
+    public function testApiGetStateAndActForfeitIdleRuns(): void
+    {
+        $viewed = $this->runs->create($this->other, 'classic', true);
+        $played = $this->runs->create($this->other, 'fair', true);
+        $this->pdo->prepare('UPDATE streetdeal_runs SET updated_at = ? WHERE user_id = ?')
+            ->execute([time() - 8 * 86400, $this->other]);
+
+        $this->assertSame('conflict', $this->rpc('streetDealAct', $this->move($played))['error']['message']);
+        $state = $this->result('streetDealGetState', ['run' => $viewed['run']]);
+        $this->assertSame('forfeit', $state['status']);
+        $this->assertSame([], $state['legal']);
+        $this->assertSame($viewed['version'] + 1, $state['version']);
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM streetdeal_requests')->fetchColumn());
+    }
+
+    // C6. Kills deferring width or scalar checks until after the version check or receipt lookup.
+    public function testApiRejectsOversizedAndNestedIntentsBeforeCheckingVersion(): void
+    {
+        $run = $this->runs->create($this->other, 'classic', true);
+        $before = $this->runRows();
+        $run['version']++;
+
+        foreach ([array_fill_keys(range(1, 10000), 1), ['t' => 'deposit', 'n' => [1]], ['t' => null]] as $intent) {
+            $this->assertSame('bad_request', $this->rpc('streetDealAct', $this->move($run, $intent))['error']['message']);
+        }
+        $this->assertSame($before, $this->runRows());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM streetdeal_requests')->fetchColumn());
+    }
+
     // Core's unit harness omits the API provider. Register the real middleware and dispatcher.
     protected function setUp(): void
     {
@@ -190,6 +220,31 @@ final class StreetDealProcedureTest extends EndpointHarness
         $this->assertError(429, 'rate_limited', $this->callEndpoint('street-deal/run/act', 'POST', $form));
         $this->now++;
         $this->assertSame(200, $this->callEndpoint('street-deal/run/act', 'POST', $form)[0]);
+    }
+
+    // D15/C12. Kills omitting the promotion write or demoting a run after agent detection stops.
+    public function testWebAgentPromotesAnOldHumanRunAndItsScoreStaysOnTheBotsList(): void
+    {
+        $run = $this->runs->create($this->player, 'classic', false);
+        $this->container['streetDealAgentFilter'] = new AgentFilter($this->container, StreetDealTestAgentRoster::class);
+        [$status, $run] = $this->callEndpoint('street-deal/run/act', 'POST', $this->webMove($run, 1));
+        $this->assertSame(200, $status);
+        [$row] = $this->runRows();
+        $this->assertSame(1, (int) $row['is_bot']);
+
+        $state = json_decode($row['state'], true, flags: JSON_THROW_ON_ERROR);
+        $state['day'] = 30;
+        $state['pending'] = ['type' => 'coat', 'cost' => 400, 'capacity' => 20];
+        $this->pdo->prepare('UPDATE streetdeal_runs SET state = ? WHERE id = ?')
+            ->execute([json_encode($state, JSON_THROW_ON_ERROR), $run['run']]);
+        $this->container['streetDealAgentFilter'] = new AgentFilter($this->container, 'StreetDealMissingAgentRoster');
+        $form = array_replace($this->webMove($run, 2), ['intent' => '{"t":"answer","v":"no"}']);
+        [$status, $finished] = $this->callEndpoint('street-deal/run/act', 'POST', $form);
+        $this->assertSame(200, $status);
+        $this->assertSame('finished', $finished['status']);
+        $scores = new ScoreModel($this->container);
+        $this->assertSame([self::PLAYER_NAME], array_column($scores->top('classic', 'city-1', 'bots'), 'name'));
+        $this->assertSame([], $scores->top('classic', 'city-1', 'humans'));
     }
 
     private function webMove(array $run, int $request): array

@@ -9,14 +9,10 @@ use InvalidArgumentException;
 use JsonRPC\Exception\ResponseException;
 use Kanboard\Core\Base;
 use Kanboard\Plugin\StreetDeal\Engine\Difficulty;
-use Kanboard\Plugin\StreetDeal\Engine\Pack;
-use Kanboard\Plugin\StreetDeal\Engine\Projection;
-use Kanboard\Plugin\StreetDeal\Engine\State;
 use Kanboard\Plugin\StreetDeal\Model\AuditLog;
 use Kanboard\Plugin\StreetDeal\Model\RunModel;
 use Kanboard\Plugin\StreetDeal\Model\RunRejected;
 use LogicException;
-use PDO;
 use Throwable;
 
 final class StreetDealProcedure extends Base
@@ -50,18 +46,7 @@ final class StreetDealProcedure extends Base
     {
         return $this->respond(__FUNCTION__, function (int $userId) use ($run): array {
             $this->checkRunId($run);
-            $statement = $this->db->getConnection()->prepare(
-                'SELECT version, status, state FROM streetdeal_runs WHERE id = ? AND user_id = ?',
-            );
-            $statement->execute([$run, $userId]);
-            $row = $statement->fetch(PDO::FETCH_ASSOC);
-            if ($row === false) {
-                throw new RunRejected('not_found');
-            }
-
-            $state = State::fromArray(json_decode($row['state'], true, flags: JSON_THROW_ON_ERROR));
-            $state->status = $row['status'];
-            return ['run' => $run] + Projection::forClient($state, Pack::load('city'), (int) $row['version']);
+            return (new RunModel($this->container))->getState($userId, $run);
         }, $run);
     }
 
@@ -89,7 +74,7 @@ final class StreetDealProcedure extends Base
             }
 
             $this->streetDealRateLimiter->consume($userId, 'act', true);
-            return (new RunModel($this->container))->act($userId, $run, $version, $request_id, $intent);
+            return (new RunModel($this->container))->act($userId, $run, $version, $request_id, $intent, isBot: true);
         }, $run);
     }
 

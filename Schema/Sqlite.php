@@ -41,6 +41,14 @@ function version_1($pdo)
         request_id CHAR(32) NOT NULL,
         response TEXT NOT NULL,
         created_at BIGINT NOT NULL,
-        PRIMARY KEY(run_id, request_id)
+        PRIMARY KEY(run_id, request_id),
+        FOREIGN KEY(run_id) REFERENCES streetdeal_runs(id) ON DELETE CASCADE
     )');
+
+    $pdo->exec('CREATE INDEX IF NOT EXISTS streetdeal_runs_status_updated ON streetdeal_runs (status, updated_at)');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS streetdeal_runs_user_status_difficulty
+        ON streetdeal_runs (user_id, status, difficulty)');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS streetdeal_requests_created ON streetdeal_requests (created_at)');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS streetdeal_scores_leaderboard
+        ON streetdeal_scores (difficulty, ruleset, is_bot, score)');
 }

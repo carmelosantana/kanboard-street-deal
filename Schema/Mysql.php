@@ -20,6 +20,8 @@ function version_1($pdo)
         created_at BIGINT NOT NULL,
         updated_at BIGINT NOT NULL,
         finished_at BIGINT NULL,
+        KEY streetdeal_runs_status_updated (status, updated_at),
+        KEY streetdeal_runs_user_status_difficulty (user_id, status, difficulty),
         FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB CHARSET=utf8mb4');
 
@@ -33,7 +35,8 @@ function version_1($pdo)
         day INT NOT NULL,
         finished_at BIGINT NOT NULL,
         is_bot INT NOT NULL,
-        is_admin INT NOT NULL
+        is_admin INT NOT NULL,
+        KEY streetdeal_scores_leaderboard (difficulty, ruleset, is_bot, score)
     ) ENGINE=InnoDB CHARSET=utf8mb4');
 
     $pdo->exec('CREATE TABLE IF NOT EXISTS streetdeal_requests (
@@ -41,6 +44,8 @@ function version_1($pdo)
         request_id CHAR(32) NOT NULL,
         response TEXT NOT NULL,
         created_at BIGINT NOT NULL,
-        PRIMARY KEY(run_id, request_id)
+        PRIMARY KEY(run_id, request_id),
+        KEY streetdeal_requests_created (created_at),
+        FOREIGN KEY(run_id) REFERENCES streetdeal_runs(id) ON DELETE CASCADE
     ) ENGINE=InnoDB CHARSET=utf8mb4');
 }

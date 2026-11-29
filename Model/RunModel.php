@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kanboard\Plugin\StreetDeal\Model;
 
+use Closure;
 use InvalidArgumentException;
 use Kanboard\Core\Base;
 use Kanboard\Core\Security\Role;
@@ -16,11 +17,20 @@ use Kanboard\Plugin\StreetDeal\Engine\Projection;
 use Kanboard\Plugin\StreetDeal\Engine\State;
 use PDO;
 use PDOStatement;
+use Pimple\Container;
 use Throwable;
 
 final class RunModel extends Base
 {
     public const IDLE_SECONDS = 7 * 86400;
+    public const MAX_MOVES = 2000;
+    public const RECEIPT_TTL = 86400;
+
+    /** The clock returns Unix time in seconds. */
+    public function __construct(Container $container, private readonly ?Closure $clock = null)
+    {
+        parent::__construct($container);
+    }
 
     public function create(int $userId, string $difficulty, bool $isBot): array
     {
@@ -41,7 +51,7 @@ final class RunModel extends Base
         try {
             // Serialize restarts on the player's existing row, even when they have no run yet.
             $this->execute('UPDATE users SET id = id WHERE id = ?', [$userId]);
-            $now = time();
+            $now = $this->now();
             // The row status is authoritative for lifecycle changes outside a game move.
             $this->execute(
                 "UPDATE streetdeal_runs SET status = 'forfeit', version = version + 1, updated_at = ?
@@ -70,7 +80,7 @@ final class RunModel extends Base
 
     public function forfeitInactive(): void
     {
-        $now = time();
+        $now = $this->now();
         $this->expireIdle($now);
         $this->execute(
             "UPDATE streetdeal_runs SET status = 'forfeit', version = version + 1, updated_at = ?
@@ -81,19 +91,54 @@ final class RunModel extends Base
 
     public function expireIdle(?int $now = null): int
     {
-        $now ??= time();
+        $now ??= $this->now();
+        $expired = $this->forfeitIdle($now);
+        $cutoff = $now - self::RECEIPT_TTL;
+        $this->execute(
+            "DELETE FROM streetdeal_requests WHERE created_at < ? AND run_id IN (
+                SELECT id FROM streetdeal_runs
+                WHERE status <> 'open' AND COALESCE(finished_at, updated_at) < ?
+             )",
+            [$cutoff, $cutoff],
+        );
 
-        return $this->execute(
-            "UPDATE streetdeal_runs SET status = 'forfeit', finished_at = ?, version = version + 1
-             WHERE status = 'open' AND updated_at < ?",
-            [$now, $now - self::IDLE_SECONDS],
-        )->rowCount();
+        return $expired;
     }
 
-    public function act(int $userId, string $runId, int $version, string $requestId, array $intent): array
+    public function getState(int $userId, string $runId): array
     {
-        if (preg_match('/\A[a-f0-9]{32}\z/', $requestId) !== 1) {
+        $this->forfeitIdle($this->now(), $userId, $runId);
+        $row = $this->execute(
+            'SELECT id, version, status, state FROM streetdeal_runs WHERE id = ? AND user_id = ?',
+            [$runId, $userId],
+        )->fetch(PDO::FETCH_ASSOC);
+
+        return $this->projectRow($row);
+    }
+
+    public function getOpenState(int $userId, ?string $difficulty): array
+    {
+        $this->forfeitIdle($this->now(), $userId);
+        $sql = "SELECT id, version, status, state FROM streetdeal_runs WHERE user_id = ? AND status = 'open'";
+        $params = [$userId];
+        if ($difficulty !== null) {
+            $sql .= ' AND difficulty = ?';
+            $params[] = $difficulty;
+        }
+        $sql .= ' ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT 1';
+
+        return $this->projectRow($this->execute($sql, $params)->fetch(PDO::FETCH_ASSOC));
+    }
+
+    public function act(int $userId, string $runId, int $version, string $requestId, array $intent, bool $isBot = false): array
+    {
+        if (count($intent) > 3 || preg_match('/\A[a-f0-9]{32}\z/', $requestId) !== 1) {
             throw new RunRejected('bad_request');
+        }
+        foreach ($intent as $value) {
+            if (!is_scalar($value)) {
+                throw new RunRejected('bad_request');
+            }
         }
 
         $row = $this->execute(
@@ -104,14 +149,25 @@ final class RunModel extends Base
             throw new RunRejected('not_found');
         }
 
+        $now = $this->now();
+        $idle = $row['status'] === 'open' && (int) $row['updated_at'] < $now - self::IDLE_SECONDS;
+        if ($idle) {
+            $this->forfeitIdle($now, $userId, $runId);
+        }
         ksort($intent);
         $request = ['version' => $version, 'intent' => $intent];
         $saved = $this->replay($runId, $requestId, $request);
         if ($saved !== null) {
             return $saved;
         }
-        if ((int) $row['version'] !== $version || $row['status'] !== 'open') {
+        if ($idle || (int) $row['version'] !== $version || $row['status'] !== 'open') {
             throw new RunRejected('conflict');
+        }
+        // Each receipt for an open run advances its version in the same transaction.
+        $moves = $this->execute('SELECT COUNT(*) FROM streetdeal_requests WHERE run_id = ?', [$runId])->fetchColumn();
+        if ((int) $moves >= self::MAX_MOVES) {
+            // A concurrent move may have just stored the last receipt.
+            return $this->replay($runId, $requestId, $request) ?? throw new RunRejected('conflict');
         }
 
         $state = State::fromArray(json_decode($row['state'], true, flags: JSON_THROW_ON_ERROR));
@@ -129,15 +185,17 @@ final class RunModel extends Base
         // Start with the conditional write so SQLite need not upgrade a read transaction.
         $this->db->startTransaction();
         try {
-            $now = time();
+            $now = $this->now();
             $finishedAt = $state->status === 'open' ? null : $now;
             $updated = $this->execute(
                 'UPDATE streetdeal_runs
-                 SET state = ?, status = ?, rng_counter = ?, version = ?, updated_at = ?, finished_at = ?
-                 WHERE id = ? AND version = ?',
+                 SET state = ?, status = ?, rng_counter = ?, version = ?, updated_at = ?, finished_at = ?,
+                     is_bot = CASE WHEN is_bot = 1 THEN 1 ELSE ? END
+                 WHERE id = ? AND version = ? AND updated_at >= ?',
                 [
                     json_encode($state->toArray(), JSON_THROW_ON_ERROR), $state->status,
-                    $rng->counter(), $nextVersion, $now, $finishedAt, $runId, $version,
+                    $rng->counter(), $nextVersion, $now, $finishedAt, (int) $isBot,
+                    $runId, $version, $now - self::IDLE_SECONDS,
                 ],
             );
             if ($updated->rowCount() === 1) {
@@ -157,8 +215,44 @@ final class RunModel extends Base
             throw $e;
         }
 
+        if ((int) $row['updated_at'] < $now - self::IDLE_SECONDS) {
+            $this->forfeitIdle($now, $userId, $runId);
+        }
         // A concurrent exact retry can lose the write race after missing the first lookup.
         return $this->replay($runId, $requestId, $request) ?? throw new RunRejected('conflict');
+    }
+
+    private function forfeitIdle(int $now, ?int $userId = null, ?string $runId = null): int
+    {
+        $sql = "UPDATE streetdeal_runs SET status = 'forfeit', finished_at = ?, version = version + 1
+                WHERE status = 'open' AND updated_at < ?";
+        $params = [$now, $now - self::IDLE_SECONDS];
+        if ($userId !== null) {
+            $sql .= ' AND user_id = ?';
+            $params[] = $userId;
+        }
+        if ($runId !== null) {
+            $sql .= ' AND id = ?';
+            $params[] = $runId;
+        }
+
+        return $this->execute($sql, $params)->rowCount();
+    }
+
+    private function projectRow(array|false $row): array
+    {
+        if ($row === false) {
+            throw new RunRejected('not_found');
+        }
+
+        $state = State::fromArray(json_decode($row['state'], true, flags: JSON_THROW_ON_ERROR));
+        $state->status = $row['status'];
+        return ['run' => $row['id']] + Projection::forClient($state, Pack::load('city'), (int) $row['version']);
+    }
+
+    private function now(): int
+    {
+        return $this->clock === null ? time() : ($this->clock)();
     }
 
     private function recordScore(string $runId, State $state): void

@@ -6,14 +6,10 @@ namespace Kanboard\Plugin\StreetDeal\Controller;
 
 use Kanboard\Controller\BaseController;
 use Kanboard\Core\Controller\AccessForbiddenException;
-use Kanboard\Plugin\StreetDeal\Engine\Pack;
-use Kanboard\Plugin\StreetDeal\Engine\Projection;
-use Kanboard\Plugin\StreetDeal\Engine\State;
 use Kanboard\Plugin\StreetDeal\Model\AuditLog;
 use Kanboard\Plugin\StreetDeal\Model\RunModel;
 use Kanboard\Plugin\StreetDeal\Model\RunRejected;
 use LogicException;
-use PDO;
 use stdClass;
 
 final class RunController extends BaseController
@@ -45,23 +41,10 @@ final class RunController extends BaseController
             }
 
             $difficulty = $this->request->getStringParam('difficulty', null);
-            $sql = "SELECT id, version, state FROM streetdeal_runs WHERE user_id = ? AND status = 'open'";
-            $params = [$userId];
             if ($difficulty !== null) {
-                $sql .= ' AND difficulty = ?';
-                $params[] = $this->difficulty($difficulty);
+                $difficulty = $this->difficulty($difficulty);
             }
-            $sql .= ' ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT 1';
-            $statement = $this->db->getConnection()->prepare($sql);
-            $statement->execute($params);
-            $row = $statement->fetch(PDO::FETCH_ASSOC);
-            if ($row === false) {
-                throw new RunRejected('not_found');
-            }
-
-            $state = State::fromArray(json_decode($row['state'], true, flags: JSON_THROW_ON_ERROR));
-            $projection = Projection::forClient($state, Pack::load('city'), (int) $row['version']);
-            $this->response->json(['run' => $row['id']] + $projection);
+            $this->response->json((new RunModel($this->container))->getOpenState($userId, $difficulty));
         } catch (RunRejected $e) {
             $this->rejected($e, 'street-deal/run/state');
         }
@@ -92,7 +75,7 @@ final class RunController extends BaseController
             $isBot = (int) $statement->fetchColumn() === 1 || $this->isAgent($userId);
             $this->streetDealRateLimiter->consume($userId, 'act', $isBot);
 
-            $result = (new RunModel($this->container))->act($userId, $run, $version, $requestId, (array) $intent);
+            $result = (new RunModel($this->container))->act($userId, $run, $version, $requestId, (array) $intent, $isBot);
             $this->response->json($result);
         } catch (RunRejected $e) {
             $this->rejected($e, $route, $run);

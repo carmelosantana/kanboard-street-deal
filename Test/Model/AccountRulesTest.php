@@ -52,9 +52,11 @@ final class AccountRulesTest extends EndpointHarness
         $this->finish($this->other, $finished['run']);
         $this->container['userModel']->disable($this->other);
 
-        $this->assertSame([200, ['rows' => []]], $this->callEndpoint('street-deal/scores', query: [
+        [$status, $scores] = $this->callEndpoint('street-deal/scores', query: [
             'difficulty' => 'classic', 'list' => 'humans', 'season' => 'city-0',
-        ]));
+        ]);
+        $this->assertSame(200, $status);
+        $this->assertSame([], $scores['rows']);
 
         $rows = array_column($this->runRows(), null, 'id');
         $this->assertSame('forfeit', $rows[$open['run']]['status']);

@@ -16,22 +16,28 @@ final class ScoreController extends BaseController
     public function board(): void
     {
         try {
-            $this->userId();
+            $userId = $this->userId();
             if ($this->request->getMethod() !== 'GET') {
                 throw new RunRejected('bad_request');
             }
 
             $difficulty = $this->difficulty($this->request->getStringParam('difficulty'));
             $list = $this->request->getStringParam('list');
-            $season = $this->request->getStringParam('season', Pack::load('city')->ruleset);
+            $currentSeason = Pack::load('city')->ruleset;
+            $season = $this->request->getStringParam('season', $currentSeason);
             if (!in_array($list, ['humans', 'bots'], true) || !is_string($season)
                 || preg_match('/\A[a-z0-9][a-z0-9-]{0,31}\z/', $season) !== 1
             ) {
                 throw new RunRejected('bad_request');
             }
 
-            $rows = (new ScoreModel($this->container))->top($difficulty, $season, $list);
-            $this->response->withSecurityHeaders()->json(['rows' => $rows]);
+            $scores = new ScoreModel($this->container);
+            $this->response->withSecurityHeaders()->withHeader('Cache-Control', 'no-store')->json([
+                'rows' => $scores->top($difficulty, $season, $list),
+                'seasons' => $scores->seasons(),
+                'current_season' => $currentSeason,
+                'best' => $scores->best($userId, $difficulty, $season, $list),
+            ]);
         } catch (RunRejected $e) {
             $this->rejected($e);
         }

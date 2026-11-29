@@ -8,7 +8,7 @@ use Kanboard\Plugin\StreetDeal\Test\EndpointHarness;
 
 final class ScoreControllerTest extends EndpointHarness
 {
-    // C1/C6/C11. Kills HTML-encoding display names or ignoring any leaderboard selector.
+    // D14, C1/C6/C11. Kills HTML-encoding names, omitting season metadata, or exposing a rival as the caller's best.
     public function testScoresReturnNamesAsJsonDataAndFilterByDifficultySeasonAndList(): void
     {
         $run = $this->runs->create($this->player, 'classic', false);
@@ -26,8 +26,13 @@ final class ScoreControllerTest extends EndpointHarness
         $this->assertSame([
             ['name' => self::PLAYER_NAME, 'score' => 123, 'day' => 30, 'finished_at' => 1, 'is_admin' => 0],
         ], $scores['rows']);
+        $this->assertSame($scores['rows'][0], $scores['best']);
+        $this->assertSame(['city-1', 'city-0'], $scores['seasons']);
+        $this->assertSame('city-1', $scores['current_season']);
         [, $scores] = $this->callEndpoint('street-deal/scores', query: $query + ['season' => 'city-0']);
         $this->assertSame(['Earlier'], array_column($scores['rows'], 'name'));
+        $this->assertNull($scores['best']);
+        $this->assertSame('city-1', $scores['current_season']);
 
         $this->assertError(400, 'bad_request', $this->callEndpoint('street-deal/scores', query: [
             'difficulty' => 'classic', 'list' => 'all',

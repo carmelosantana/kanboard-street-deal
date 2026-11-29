@@ -96,6 +96,7 @@ final class ScoreModelTest extends Base
         $this->assertSame('dead', $row['status']);
         $this->assertGreaterThan(0, (int) $row['finished_at']);
         $this->assertFalse($this->scoreRow($runId));
+        $this->assertNull($this->scores->best($this->userId, 'classic', 'city-1', 'humans'));
     }
 
     // C10. Kills inserting the score after the move transaction has committed.
@@ -152,6 +153,28 @@ final class ScoreModelTest extends Base
         $this->assertSame(['Bot'], array_column($this->scores->top('classic', 'city-1', 'bots'), 'name'));
         $this->assertSame(['Past season'], array_column($this->scores->top('classic', 'city-0', 'humans'), 'name'));
         $this->assertSame(['city-1', 'city-0'], $this->scores->seasons());
+    }
+
+    // D12, D14, D15, C1. Kills dropping the caller or any selector, or choosing the later tied score.
+    public function testBestReturnsOnlyTheCallersHighestScoreForTheSelectedBoard(): void
+    {
+        $rivalId = $this->users->create(['username' => 'rival']);
+        $this->fixtureScore($rivalId, 'Rival', 2000, 1);
+        $this->fixtureScore($this->userId, 'Lower score', 800, 1);
+        $this->fixtureScore($this->userId, 'Later finish', 900, 4);
+        $this->fixtureScore($this->userId, 'Best finish', 900, 3);
+        $this->fixtureScore($this->userId, 'Bot', 1200, 1, bot: true);
+        $this->fixtureScore($this->userId, 'Past season', 1300, 1, ruleset: 'city-0');
+        $this->fixtureScore($this->userId, 'Fair player', 1400, 1, difficulty: 'fair');
+
+        $this->assertSame(
+            ['name' => 'Best finish', 'score' => 900, 'day' => 30, 'finished_at' => 3, 'is_admin' => 0],
+            $this->scores->best($this->userId, 'classic', 'city-1', 'humans'),
+        );
+        $this->assertSame(1200, $this->scores->best($this->userId, 'classic', 'city-1', 'bots')['score']);
+        $this->assertSame(1300, $this->scores->best($this->userId, 'classic', 'city-0', 'humans')['score']);
+        $this->assertSame(1400, $this->scores->best($this->userId, 'fair', 'city-1', 'humans')['score']);
+        $this->assertNull($this->scores->best($rivalId, 'fair', 'city-1', 'humans'));
     }
 
     private function terminalFixture(array $overrides = [], bool $bot = false, string $ruleset = 'city-1'): string

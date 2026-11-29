@@ -1,0 +1,140 @@
+@font-face {
+    font-family: Silkscreen;
+    src: url("../fonts/Silkscreen/Silkscreen-Regular.ttf") format("truetype");
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Pixelify Sans";
+    src: url("../fonts/PixelifySans/PixelifySans-Regular.ttf") format("truetype");
+    font-display: swap;
+}
+
+@font-face {
+    font-family: VT323;
+    src: url("../fonts/VT323/VT323-Regular.ttf") format("truetype");
+    font-display: swap;
+}
+
+#street-deal {
+    border: 1px solid var(--foreground);
+    min-width: 0;
+    isolation: isolate;
+}
+
+#street-deal [hidden] { display: none; }
+#street-deal .menubar { height: auto; min-height: 24px; z-index: 1; }
+#street-deal .menubar > .m { height: auto; padding: 0; }
+#street-deal summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 0 9px;
+    cursor: pointer;
+}
+#street-deal summary::-webkit-details-marker { display: none; }
+#street-deal .m[open] > summary { background: var(--foreground); color: var(--card); }
+#street-deal .m[open] > .menu { display: grid; top: 100%; }
+#street-deal .menu button {
+    text-align: left;
+    border: 0;
+    border-radius: 0;
+    text-transform: none;
+    font-family: var(--font-body);
+    font-size: 14px;
+}
+#street-deal .menu button:hover:enabled { background: var(--foreground); color: var(--card); }
+#street-deal #sd-day { text-align: right; padding: 0 4px; font: 14px/1.15 var(--font-label); }
+
+#sd-message:not(:empty), #sd-lobby { padding: 10px 12px; }
+#sd-lobby p { margin: 0 0 8px; }
+
+#sd-desktop { height: 745px; overflow: auto; z-index: 0; }
+#sd-desktop .win { width: calc(44% - 16px); left: 10px; }
+#sd-desktop .body { min-width: 0; overflow-wrap: anywhere; }
+#sd-desktop .tbar .t { font-size: 14px; }
+#sd-desktop #sd-w-view { top: 10px; height: 315px; }
+#sd-desktop #sd-w-chart { top: 336px; height: 240px; }
+#sd-desktop #sd-w-log { top: 588px; height: 145px; }
+#sd-desktop #sd-w-market,
+#sd-desktop #sd-w-hold,
+#sd-desktop #sd-w-shark,
+#sd-desktop #sd-w-bank { left: 44%; width: calc(56% - 10px); }
+#sd-desktop #sd-w-market { top: 10px; height: 335px; }
+#sd-desktop #sd-w-hold { top: 357px; height: 150px; }
+#sd-desktop #sd-w-shark,
+#sd-desktop #sd-w-bank { top: 519px; height: 214px; width: calc(28% - 10px); }
+#sd-desktop #sd-w-bank { left: 72%; }
+
+#street-deal canvas {
+    margin-inline: auto;
+    max-width: 100%;
+    height: auto !important;
+}
+#sd-w-view p { margin: 8px 0 0; }
+#sd-w-view canvas[hidden] + p {
+    display: grid;
+    place-items: center;
+    min-height: 100px;
+    padding: 12px;
+    border: 1px solid var(--row-line);
+    background: var(--muted);
+}
+#street-deal .mkt td, #street-deal .mkt th { white-space: nowrap; }
+#street-deal .mkt th { font-size: 12px; }
+#street-deal .mkt td { font-size: 14px; }
+#street-deal .mkt .rng { width: 17%; }
+#street-deal .mkt .mrng { display: none; }
+#street-deal .mkt .sd-trades { text-align: right; }
+#street-deal .mkt button { padding-inline: 5px; font-size: 12px; }
+#street-deal .mkt button + button { margin-left: 3px; }
+#street-deal .sd-meter { width: 100%; min-width: 0; accent-color: var(--foreground); }
+#street-deal .qty, #street-deal .sd-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+#street-deal .qty .b, #street-deal .sd-actions .b { font-size: 12px; }
+#street-deal .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 0 0 4px; }
+#street-deal .kv dt { font: 13px/20px var(--font-label); text-transform: uppercase; }
+#street-deal .kv dd { margin: 0; text-align: right; }
+#street-deal .closed { padding: 6px; color: var(--muted-foreground); }
+#street-deal .log { font: 16px/1.25 var(--font-mono); }
+#street-deal .log > div { border-bottom: 1px solid var(--row-line); padding: 3px 0; }
+
+#street-deal .sd-chart { position: relative; height: 195px; }
+#street-deal .sd-chart svg { display: block; width: 100%; height: 100%; }
+#street-deal .sd-chart line { stroke: currentColor; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+#street-deal .sd-chart button {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    padding-inline: 4px;
+    font: 12px/1 var(--font-body);
+    white-space: nowrap;
+    text-transform: none;
+}
+#street-deal dialog { color: var(--foreground); width: min(440px, calc(100% - 24px)); }
+#street-deal dialog::backdrop { background: rgb(0 0 0 / 50%); }
+#street-deal dialog h2 { color: inherit; font-family: var(--font-label); }
+#street-deal dialog .acts { flex-wrap: wrap; gap: 8px; }
+
+@media (max-width: 760px) {
+    #street-deal summary { min-height: 40px; padding-inline: 5px; font-size: 12px; }
+    #street-deal #sd-day { font-size: 11px; }
+    #street-deal button { min-height: 40px; }
+    #sd-desktop { height: auto; display: flex; flex-direction: column; gap: 8px; padding: 6px; }
+    #sd-desktop .win {
+        position: relative;
+        left: auto !important;
+        top: auto !important;
+        width: auto !important;
+        height: auto !important;
+        min-width: 0;
+        z-index: auto !important;
+    }
+    #sd-desktop .win .grow, #sd-desktop .win .close { display: none; }
+    #sd-desktop .tbar { cursor: default; }
+    #sd-desktop #sd-w-log { max-height: 260px; }
+    #street-deal .mkt th, #street-deal .mkt td { padding-inline: 3px; font-size: 12px; }
+    #street-deal .mkt th.rng, #street-deal .mkt td.rng { display: none; }
+    #street-deal .mkt .mrng { display: block; width: 48px; line-height: 0; }
+    #street-deal .qty .b { flex: 1; }
+    #street-deal .sd-chart { height: 210px; }
+}

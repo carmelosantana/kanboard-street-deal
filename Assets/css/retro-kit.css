@@ -1,0 +1,94 @@
+/* Retro desktop kit — ink-on-paper window grammar from reports/Retro Mac UI design reference.md.
+   Original work: no vendor names, fonts, bitmaps or patterns copied. Fonts are OFL (Silkscreen, Pixelify Sans, VT323).
+   Meanings: stripes = active window · inverted = selected · 50% checker = dimmed · 1px shadow = floats · double frame = modal · 3px ring = default.
+   Shared with the retro-3pane session; tokens follow Harbor names so the two can merge. */
+.rk {
+  --background: #F3EFE2; --card: #F3EFE2; --foreground: #16150F; --muted: #E4DFCD; --muted-foreground: #4D4836;
+  --highlight: #E4DFCD; --row-line: #B9B29B; --success: #356033; --warning: #6E5410; --destructive: #8C2B1F; --info: #2F5A7A;
+  --font-label: "Silkscreen", monospace; --font-body: "Pixelify Sans", monospace; --font-mono: "VT323", monospace;
+  /* 8-byte patterns as 2x2 / 4x2 / 4x4 SVG tiles (drawn here, not copied) */
+  --pat-50: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2' height='2' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1H0zM1 1h1v1H1z'/%3E%3C/svg%3E");
+  --pat-25: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='2' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1H0zM2 1h1v1H2z'/%3E%3C/svg%3E");
+  --pat-12: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1H0zM2 2h1v1H2z'/%3E%3C/svg%3E");
+}
+@media (prefers-color-scheme: dark) { .rk:not([data-theme="light"]) {
+  --background: #16150F; --card: #1C1B14; --foreground: #E9E3CC; --muted: #26241B; --muted-foreground: #B4AD92;
+  --highlight: #34311F; --row-line: #4A4636; --success: #9FC28F; --warning: #E0C06A; --destructive: #F0947F; --info: #9DBFE0; } }
+.rk[data-theme="dark"] { --background: #16150F; --card: #1C1B14; --foreground: #E9E3CC; --muted: #26241B; --muted-foreground: #B4AD92;
+  --highlight: #34311F; --row-line: #4A4636; --success: #9FC28F; --warning: #E0C06A; --destructive: #F0947F; --info: #9DBFE0; }
+
+.rk { font: 16px/20px var(--font-body); color: var(--foreground); background: var(--background); -webkit-font-smoothing: none; }
+.rk * { box-sizing: border-box; }
+.rk .label { font: 16px/16px var(--font-label); text-transform: uppercase; }
+.rk .mono { font: 20px/16px var(--font-mono); }
+/* pattern fills: mask painted with ink so one tile serves light and dark */
+.rk .fill-50, .rk .fill-25, .rk .fill-12 { position: relative; isolation: isolate; }
+.rk .fill-50::before, .rk .fill-25::before, .rk .fill-12::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--foreground); pointer-events: none; }
+.rk .fill-50::before { -webkit-mask: var(--pat-50) 0 0 / 2px 2px; mask: var(--pat-50) 0 0 / 2px 2px; }
+.rk .fill-25::before { -webkit-mask: var(--pat-25) 0 0 / 4px 2px; mask: var(--pat-25) 0 0 / 4px 2px; }
+.rk .fill-12::before { -webkit-mask: var(--pat-12) 0 0 / 4px 4px; mask: var(--pat-12) 0 0 / 4px 4px; }
+
+/* menu bar: 20px, 1px rule; open title inverted */
+.rk .menubar { height: 20px; display: flex; align-items: center; gap: 0; border-bottom: 1px solid var(--foreground); background: var(--card); padding: 0 8px; position: relative; z-index: 1000; }
+.rk .menubar > .m { padding: 0 10px; height: 19px; line-height: 19px; cursor: default; position: relative; font-family: var(--font-label); text-transform: uppercase; }
+.rk .menubar > .m.open { background: var(--foreground); color: var(--card); }
+.rk .menubar .clock { margin-left: auto; }
+.rk .menu { position: absolute; top: 19px; left: 0; min-width: 180px; background: var(--card); color: var(--foreground); border: 1px solid var(--foreground); box-shadow: 1px 1px 0 var(--foreground); padding: 2px 0; display: none; text-transform: none; font-family: var(--font-body); }
+.rk .m.open .menu { display: block; }
+.rk .menu div { padding: 0 16px; line-height: 20px; white-space: nowrap; }
+.rk .menu div:hover:not(.sep):not(.off) { background: var(--foreground); color: var(--card); }
+.rk .menu .off { color: var(--muted-foreground); }
+.rk .menu .sep { height: 1px; padding: 0; margin: 4px 0; background: none; }
+.rk .menu .sep::before { content: ""; display: block; height: 1px; background: var(--foreground); -webkit-mask: var(--pat-50) 0 0 / 2px 2px; mask: var(--pat-50) 0 0 / 2px 2px; }
+
+/* document window: 1px frame, 1px L shadow, 19px title bar incl. top frame (18 + top border) */
+.rk .win { position: absolute; background: var(--card); border: 1px solid var(--foreground); box-shadow: 1px 1px 0 var(--foreground); display: flex; flex-direction: column; min-width: 160px; }
+.rk .win.static { position: relative; }
+.rk .tbar { height: 18px; flex: none; position: relative; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid var(--foreground); cursor: grab; user-select: none; }
+.rk .win.active > .tbar { background: repeating-linear-gradient(var(--foreground) 0 1px, transparent 1px 2px) 1px 3px / calc(100% - 2px) 11px no-repeat; }
+.rk .tbar .t { font: 16px/16px var(--font-label); text-transform: uppercase; background: var(--card); padding: 0 6px; max-width: calc(100% - 64px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rk .tbar .box { position: absolute; top: 3px; width: 11px; height: 11px; border: 1px solid var(--foreground); background: var(--card); box-shadow: 0 0 0 1px var(--card); padding: 0; cursor: pointer; }
+.rk .tbar .box::after { content: ""; position: absolute; inset: -7px; } /* 24px hit area */
+.rk .tbar .close { left: 7px; }
+.rk .tbar .zoom { right: 7px; } .rk .tbar .zoom::before { content: ""; position: absolute; left: -1px; top: -1px; width: 7px; height: 7px; border: 1px solid var(--foreground); }
+.rk .win:not(.active) > .tbar .box { visibility: hidden; }
+.rk .body { padding: 8px; overflow: auto; flex: 1; }
+.rk .win .grow { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; border-left: 1px solid var(--foreground); border-top: 1px solid var(--foreground); background: var(--card); }
+.rk .win .grow::before, .rk .win .grow::after { content: ""; position: absolute; border: 1px solid var(--foreground); }
+.rk .win .grow::before { left: 3px; top: 3px; width: 10px; height: 10px; } .rk .win .grow::after { left: 2px; top: 2px; width: 8px; height: 8px; background: var(--card); }
+
+/* modal dialog: 1 ink / 2 paper / 2 ink / 3 paper, real borders so it survives forced colours; no title, no shadow */
+.rk .scrim { position: fixed; inset: 0; z-index: 2000; display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh; }
+.rk .dialog { background: var(--card); border: 1px solid var(--foreground); padding: 2px; max-width: 440px; }
+.rk .dialog > .in { border: 2px solid var(--foreground); padding: 13px; }
+.rk .dialog .msg { display: flex; gap: 13px; align-items: flex-start; }
+.rk .dialog .acts { display: flex; justify-content: flex-end; gap: 13px; margin-top: 23px; }
+
+/* buttons: radius 8, ≥24px; default = 3px ring 4px outside (1px gap) as a real border */
+.rk button.b { font: 16px/16px var(--font-label); text-transform: uppercase; color: var(--foreground); background: var(--card); border: 1px solid var(--foreground); border-radius: 8px; min-height: 26px; padding: 4px 12px; cursor: pointer; position: relative; }
+.rk button.b:active, .rk button.b.on { background: var(--foreground); color: var(--card); }
+.rk button.b.default { margin: 4px; }
+.rk button.b.default::before { content: ""; position: absolute; inset: -5px; border: 3px solid var(--foreground); border-radius: 12px; pointer-events: none; }
+.rk button.b:disabled { color: var(--muted-foreground); cursor: default; border-style: dotted; }
+.rk :focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
+
+/* tables and lists */
+.rk table { border-collapse: collapse; width: 100%; }
+.rk th { font: 16px/16px var(--font-label); text-transform: uppercase; text-align: left; border-bottom: 1px solid var(--foreground); padding: 2px 4px; }
+.rk td { padding: 2px 4px; border-bottom: 1px solid var(--row-line); }
+.rk tr.sel td, .rk .sel { background: var(--foreground); color: var(--card); }
+.rk tbody tr:hover:not(.sel) td { background: var(--highlight); }
+.rk .num { text-align: right; font-variant-numeric: tabular-nums; }
+.rk .pill { font: 16px/16px var(--font-label); padding: 0 4px; border: 1px solid currentColor; }
+.rk .up { color: var(--success); } .rk .down { color: var(--destructive); } .rk .warn { color: var(--warning); }
+
+/* meter: framed bar with a solid fill (forced-colours safe) */
+.rk .meter { height: 12px; border: 1px solid var(--foreground); position: relative; }
+.rk .meter i { position: absolute; inset: 1px auto 1px 1px; background: var(--foreground); }
+.rk canvas.px, .rk img.px { image-rendering: pixelated; display: block; }
+
+@media (forced-colors: active) {
+  .rk .win.active { border-width: 2px; }
+  .rk .meter i { background: CanvasText; forced-color-adjust: none; }
+}
+@media (prefers-contrast: more) { .rk .fill-50::before, .rk .fill-25::before, .rk .fill-12::before { -webkit-mask: none; mask: none; opacity: .15; } }

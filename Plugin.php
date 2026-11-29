@@ -17,6 +17,9 @@ class Plugin extends Base
         if (isset($this->container['api'])) {
             $this->api->getProcedureHandler()->withObject(new StreetDealProcedure($this->container));
         }
+        $this->template->hook->attach('template:header:dropdown', 'StreetDeal:header/dropdown');
+        $this->template->hook->attach('template:dashboard:sidebar', 'StreetDeal:dashboard/sidebar');
+
         $this->route
             ->addRoute('street-deal', 'DeskController', 'index', 'StreetDeal')
             ->addRoute('street-deal/run/new', 'RunController', 'create', 'StreetDeal')

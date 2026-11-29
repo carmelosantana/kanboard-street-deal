@@ -20,6 +20,8 @@ use Throwable;
 
 final class RunModel extends Base
 {
+    public const IDLE_SECONDS = 7 * 86400;
+
     public function create(int $userId, string $difficulty, bool $isBot): array
     {
         try {
@@ -68,11 +70,24 @@ final class RunModel extends Base
 
     public function forfeitInactive(): void
     {
+        $now = time();
+        $this->expireIdle($now);
         $this->execute(
             "UPDATE streetdeal_runs SET status = 'forfeit', version = version + 1, updated_at = ?
              WHERE status = 'open' AND user_id IN (SELECT id FROM users WHERE is_active = FALSE)",
-            [time()],
+            [$now],
         );
+    }
+
+    public function expireIdle(?int $now = null): int
+    {
+        $now ??= time();
+
+        return $this->execute(
+            "UPDATE streetdeal_runs SET status = 'forfeit', finished_at = ?, version = version + 1
+             WHERE status = 'open' AND updated_at < ?",
+            [$now, $now - self::IDLE_SECONDS],
+        )->rowCount();
     }
 
     public function act(int $userId, string $runId, int $version, string $requestId, array $intent): array

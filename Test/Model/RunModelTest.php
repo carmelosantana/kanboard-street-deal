@@ -11,6 +11,7 @@ use Kanboard\Plugin\StreetDeal\Engine\Pack;
 use Kanboard\Plugin\StreetDeal\Engine\State;
 use Kanboard\Plugin\StreetDeal\Model\RunModel;
 use Kanboard\Plugin\StreetDeal\Model\RunRejected;
+use Kanboard\Plugin\StreetDeal\Model\ScoreModel;
 use Kanboard\Plugin\StreetDeal\Schema;
 use KanboardTests\units\Base;
 use PicoDb\Database;
@@ -66,6 +67,62 @@ final class RunModelTest extends Base
             $this->userId, $first['run'], (int) $oldRow['version'], self::REQUEST, self::DEPOSIT
         ));
         $this->assertSame($oldRow, $this->row($first['run']));
+    }
+
+    // C13. Kills dropping the status or age filter, using an inclusive cutoff, or skipping the version bump.
+    public function testIdleSweepForfeitsOnlyOpenRunsOlderThanSevenDays(): void
+    {
+        $idle = $this->runs->create($this->userId, 'classic', false);
+        $recent = $this->runs->create($this->userId, 'fair', false);
+        $boundary = $this->runs->create($this->otherUserId, 'classic', false);
+        $other = $this->runs->create($this->otherUserId, 'fair', false);
+        $now = time();
+        $cutoff = $now - 7 * 86400;
+        $this->setUpdatedAt($idle['run'], $cutoff - 1);
+        $this->setUpdatedAt($recent['run'], $cutoff + 1);
+        $this->setUpdatedAt($boundary['run'], $cutoff);
+
+        $this->assertSame(1, $this->runs->expireIdle($now));
+        $expired = $this->row($idle['run']);
+        $this->assertSame('forfeit', $expired['status']);
+        $this->assertSame($now, (int) $expired['finished_at']);
+        $this->assertSame($idle['version'] + 1, (int) $expired['version']);
+        foreach ([$recent, $boundary, $other] as $run) {
+            $row = $this->row($run['run']);
+            $this->assertSame('open', $row['status']);
+            $this->assertSame($run['version'], (int) $row['version']);
+            $this->assertNull($row['finished_at']);
+        }
+        $this->assertSame(0, $this->runs->expireIdle($now));
+        foreach ([$idle['version'], (int) $expired['version']] as $version) {
+            $this->assertRejected('conflict', fn () => $this->runs->act(
+                $this->userId, $idle['run'], $version, self::REQUEST, self::DEPOSIT
+            ));
+        }
+        $this->assertSame($expired, $this->row($idle['run']));
+        $this->assertSame(0, $this->requestCount());
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM streetdeal_scores')->fetchColumn());
+    }
+
+    // C13. Kills omitting the lazy sweep from run creation.
+    public function testCreatingARunExpiresIdleRunsAcrossPlayers(): void
+    {
+        $idle = $this->runs->create($this->otherUserId, 'fair', false);
+        $this->setUpdatedAt($idle['run'], time() - 8 * 86400);
+
+        $this->runs->create($this->userId, 'classic', false);
+
+        $this->assertSame('forfeit', $this->row($idle['run'])['status']);
+    }
+
+    // C13. Kills omitting the lazy sweep from leaderboard reads.
+    public function testReadingTopScoresExpiresIdleRuns(): void
+    {
+        $idle = $this->runs->create($this->userId, 'classic', false);
+        $this->setUpdatedAt($idle['run'], time() - 8 * 86400);
+
+        $this->assertSame([], (new ScoreModel($this->container))->top('classic', 'city-1', 'humans'));
+        $this->assertSame('forfeit', $this->row($idle['run'])['status']);
     }
 
     // C9. Kills looking up a saved response before checking who owns the run.
@@ -192,6 +249,12 @@ final class RunModelTest extends Base
         $statement = $this->pdo->prepare('SELECT * FROM streetdeal_runs WHERE id = ?');
         $statement->execute([$id]);
         return $statement->fetch(PDO::FETCH_ASSOC);
+    }
+
+    private function setUpdatedAt(string $id, int $timestamp): void
+    {
+        $statement = $this->pdo->prepare('UPDATE streetdeal_runs SET updated_at = ? WHERE id = ?');
+        $statement->execute([$timestamp, $id]);
     }
 
     private function requestCount(): int

@@ -6,6 +6,7 @@ namespace Kanboard\Plugin\StreetDeal\Model;
 
 use InvalidArgumentException;
 use Kanboard\Core\Base;
+use Kanboard\Core\Security\Role;
 use Kanboard\Plugin\StreetDeal\Engine\Difficulty;
 use Kanboard\Plugin\StreetDeal\Engine\Engine;
 use Kanboard\Plugin\StreetDeal\Engine\HmacRng;
@@ -104,12 +105,14 @@ final class RunModel extends Base
         $this->db->startTransaction();
         try {
             $now = time();
+            $finishedAt = $state->status === 'open' ? null : $now;
             $updated = $this->execute(
-                'UPDATE streetdeal_runs SET state = ?, status = ?, rng_counter = ?, version = ?, updated_at = ?
+                'UPDATE streetdeal_runs
+                 SET state = ?, status = ?, rng_counter = ?, version = ?, updated_at = ?, finished_at = ?
                  WHERE id = ? AND version = ?',
                 [
                     json_encode($state->toArray(), JSON_THROW_ON_ERROR), $state->status,
-                    $rng->counter(), $nextVersion, $now, $runId, $version,
+                    $rng->counter(), $nextVersion, $now, $finishedAt, $runId, $version,
                 ],
             );
             if ($updated->rowCount() === 1) {
@@ -117,6 +120,9 @@ final class RunModel extends Base
                     'INSERT INTO streetdeal_requests (run_id, request_id, response, created_at) VALUES (?, ?, ?, ?)',
                     [$runId, $requestId, json_encode($request + ['response' => $response], JSON_THROW_ON_ERROR), $now],
                 );
+                if ($state->status === 'finished') {
+                    $this->recordScore($runId, $state);
+                }
                 $this->db->closeTransaction();
                 return $response;
             }
@@ -128,6 +134,21 @@ final class RunModel extends Base
 
         // A concurrent exact retry can lose the write race after missing the first lookup.
         return $this->replay($runId, $requestId, $request) ?? throw new RunRejected('conflict');
+    }
+
+    private function recordScore(string $runId, State $state): void
+    {
+        // The conditional run update serializes writers for this run. Preserve its first score.
+        $this->execute(
+            "INSERT INTO streetdeal_scores
+                (run_id, user_id, name, difficulty, ruleset, score, day, finished_at, is_bot, is_admin)
+             SELECT r.id, r.user_id, COALESCE(NULLIF(u.name, ''), u.username), r.difficulty, r.ruleset,
+                    ?, ?, r.finished_at, r.is_bot, CASE WHEN u.role = ? THEN 1 ELSE 0 END
+             FROM streetdeal_runs r
+             JOIN users u ON u.id = r.user_id
+             WHERE r.id = ? AND NOT EXISTS (SELECT 1 FROM streetdeal_scores s WHERE s.run_id = r.id)",
+            [$state->cash + $state->bank - $state->debt, $state->day, Role::APP_ADMIN, $runId],
+        );
     }
 
     private function replay(string $runId, string $requestId, array $request): ?array

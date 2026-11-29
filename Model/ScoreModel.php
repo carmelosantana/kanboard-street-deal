@@ -1,0 +1,57 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kanboard\Plugin\StreetDeal\Model;
+
+use InvalidArgumentException;
+use Kanboard\Core\Base;
+use PDO;
+
+final class ScoreModel extends Base
+{
+    /** @return list<array{name: string, score: int, day: int, finished_at: int, is_admin: int}> */
+    public function top(string $difficulty, string $ruleset, string $list): array
+    {
+        $isBot = match ($list) {
+            'humans' => 0,
+            'bots' => 1,
+            default => throw new InvalidArgumentException('Unknown score list'),
+        };
+
+        $statement = $this->db->getConnection()->prepare(
+            'SELECT name, score, day, finished_at, is_admin
+             FROM (
+                 SELECT run_id, name, score, day, finished_at, is_admin,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY user_id ORDER BY score DESC, finished_at ASC, run_id ASC
+                        ) AS player_rank
+                 FROM streetdeal_scores
+                 WHERE difficulty = ? AND ruleset = ? AND is_bot = ?
+             ) ranked
+             WHERE player_rank = 1
+             ORDER BY score DESC, finished_at ASC, run_id ASC
+             LIMIT 10',
+        );
+        $statement->execute([$difficulty, $ruleset, $isBot]);
+        $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as &$row) {
+            $row['score'] = (int) $row['score'];
+            $row['day'] = (int) $row['day'];
+            $row['finished_at'] = (int) $row['finished_at'];
+            $row['is_admin'] = (int) $row['is_admin'];
+        }
+
+        return $rows;
+    }
+
+    /** @return list<string> */
+    public function seasons(): array
+    {
+        $seasons = $this->db->getConnection()
+            ->query('SELECT DISTINCT ruleset FROM streetdeal_scores')
+            ->fetchAll(PDO::FETCH_COLUMN);
+        rsort($seasons, SORT_NATURAL);
+        return $seasons;
+    }
+}

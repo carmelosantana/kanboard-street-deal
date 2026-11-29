@@ -28,7 +28,7 @@ final class RunController extends BaseController
             $difficulty = $this->difficulty($form['difficulty']);
             $this->streetDealRateLimiter->consume($userId, 'new');
 
-            $this->response->json((new RunModel($this->container))->create($userId, $difficulty, false));
+            $this->response->json((new RunModel($this->container))->create($userId, $difficulty, $this->isAgent($userId)));
         } catch (RunRejected $e) {
             $this->rejected($e);
         }
@@ -85,7 +85,7 @@ final class RunController extends BaseController
 
             $statement = $this->db->getConnection()->prepare('SELECT is_bot FROM streetdeal_runs WHERE id = ? AND user_id = ?');
             $statement->execute([$run, $userId]);
-            $isBot = (int) $statement->fetchColumn() === 1;
+            $isBot = (int) $statement->fetchColumn() === 1 || $this->isAgent($userId);
             $this->streetDealRateLimiter->consume($userId, 'act', $isBot);
 
             $result = (new RunModel($this->container))->act($userId, $run, $version, $requestId, (array) $intent);
@@ -93,6 +93,11 @@ final class RunController extends BaseController
         } catch (RunRejected $e) {
             $this->rejected($e);
         }
+    }
+
+    private function isAgent(int $userId): bool
+    {
+        return $this->streetDealAgentFilter->agentIds([$userId]) !== [];
     }
 
     /** @return array<string, string> */

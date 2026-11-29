@@ -3,6 +3,8 @@
 namespace Kanboard\Plugin\StreetDeal;
 
 use Kanboard\Core\Plugin\Base;
+use Kanboard\Plugin\StreetDeal\Api\StreetDealProcedure;
+use Kanboard\Plugin\StreetDeal\Model\AgentFilter;
 use Kanboard\Plugin\StreetDeal\Model\RateLimiter;
 
 class Plugin extends Base
@@ -11,6 +13,10 @@ class Plugin extends Base
     {
         // Kanboard's plugin loader migrates Schema/ before calling initialize().
         $this->container['streetDealRateLimiter'] = static fn ($container) => new RateLimiter($container);
+        $this->container['streetDealAgentFilter'] = static fn ($container) => new AgentFilter($container);
+        if (isset($this->container['api'])) {
+            $this->api->getProcedureHandler()->withObject(new StreetDealProcedure($this->container));
+        }
         $this->route
             ->addRoute('street-deal', 'DeskController', 'index', 'StreetDeal')
             ->addRoute('street-deal/run/new', 'RunController', 'create', 'StreetDeal')

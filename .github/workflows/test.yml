@@ -10,4 +10,4 @@ permissions:
   contents: read
 jobs:
   test:
-    uses: carmelosantana/kanboard-plugin-ci/.github/workflows/plugin-test.yml@00e8fb7bcc0f46addc476983574432791fca5a9a # harness 2026-11-28
+    uses: carmelosantana/kanboard-plugin-ci/.github/workflows/plugin-test.yml@c9b5e4bc636f50316db81e8d82ec87c4f10e09af # harness 2026-11-29

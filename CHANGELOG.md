@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.1 — Unreleased
+## 1.0.1 — 2026-11-29
 
 - Disabling a user forfeits their open runs at once, so re-enabling them before the next sweep no longer gives
   the run back (D16).

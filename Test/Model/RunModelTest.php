@@ -1,0 +1,199 @@
+<?php
+
+declare(strict_types=1);
+
+require_once 'tests/units/Base.php';
+
+use Kanboard\Model\UserModel;
+use Kanboard\Plugin\StreetDeal\Engine\Engine;
+use Kanboard\Plugin\StreetDeal\Engine\HmacRng;
+use Kanboard\Plugin\StreetDeal\Engine\Pack;
+use Kanboard\Plugin\StreetDeal\Engine\State;
+use Kanboard\Plugin\StreetDeal\Model\RunModel;
+use Kanboard\Plugin\StreetDeal\Model\RunRejected;
+use Kanboard\Plugin\StreetDeal\Schema;
+use KanboardTests\units\Base;
+use PicoDb\Database;
+use Pimple\Container;
+
+final class RunModelTest extends Base
+{
+    private const REQUEST = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    private const OTHER_REQUEST = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    private const DEPOSIT = ['t' => 'deposit', 'n' => 100];
+
+    private PDO $pdo;
+    private RunModel $runs;
+    private int $userId;
+    private int $otherUserId;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        require_once __DIR__.'/../../Schema/'.ucfirst(DB_DRIVER).'.php';
+        $this->pdo = $this->container['db']->getConnection();
+        Schema\version_1($this->pdo);
+        $users = new UserModel($this->container);
+        $this->userId = $users->create(['username' => 'player']);
+        $this->otherUserId = $users->create(['username' => 'other-player']);
+        $this->runs = new RunModel($this->container);
+    }
+
+    // D11. Kills deleting the old run, reusing its secret, or dropping either restart filter.
+    public function testRestartRecordsForfeitOnlyForTheSamePlayerAndDifficulty(): void
+    {
+        $first = $this->runs->create($this->userId, 'classic', false);
+        $fair = $this->runs->create($this->userId, 'fair', false);
+        $other = $this->runs->create($this->otherUserId, 'classic', false);
+        $replacement = $this->runs->create($this->userId, 'classic', true);
+
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{32}$/D', $replacement['run']);
+        $this->assertNotSame($first['run'], $replacement['run']);
+        $oldRow = $this->row($first['run']);
+        $newRow = $this->row($replacement['run']);
+        $this->assertSame('forfeit', $oldRow['status']);
+        $this->assertSame('open', $this->row($fair['run'])['status']);
+        $this->assertSame('open', $this->row($other['run'])['status']);
+        $this->assertSame('open', $newRow['status']);
+        $this->assertSame(1, (int) $newRow['is_bot']);
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/D', $newRow['rng_secret']);
+        $this->assertNotSame($oldRow['rng_secret'], $newRow['rng_secret']);
+        $this->assertArrayNotHasKey('rng_secret', $replacement);
+        $this->assertArrayNotHasKey('rng_counter', $replacement);
+        $this->assertRejected('conflict', fn () => $this->runs->act(
+            $this->userId, $first['run'], (int) $oldRow['version'], self::REQUEST, self::DEPOSIT
+        ));
+        $this->assertSame($oldRow, $this->row($first['run']));
+    }
+
+    // C9. Kills looking up a saved response before checking who owns the run.
+    public function testOnlyTheOwnerCanActOrReplay(): void
+    {
+        $run = $this->runs->create($this->userId, 'classic', false);
+        $this->runs->act($this->userId, $run['run'], $run['version'], self::REQUEST, self::DEPOSIT);
+        $row = $this->row($run['run']);
+
+        $this->assertRejected('not_found', fn () => $this->runs->act(
+            $this->otherUserId, $run['run'], $run['version'], self::REQUEST, self::DEPOSIT
+        ));
+        $this->assertSame($row, $this->row($run['run']));
+    }
+
+    // C9. Kills applying an exact retry twice or comparing the current version before replaying.
+    public function testExactRetryReturnsOriginalResponseAfterASecondMove(): void
+    {
+        $run = $this->runs->create($this->userId, 'classic', false);
+        $first = $this->runs->act($this->userId, $run['run'], $run['version'], self::REQUEST, self::DEPOSIT);
+        $second = $this->runs->act($this->userId, $run['run'], $first['version'], self::OTHER_REQUEST, self::DEPOSIT);
+        $row = $this->row($run['run']);
+
+        $this->assertSame($run['cash'] - 100, $first['cash']);
+        $this->assertSame($run['cash'] - 200, $second['cash']);
+        $this->assertSame($first, $this->runs->act(
+            $this->userId, $run['run'], $run['version'], self::REQUEST, ['n' => 100, 't' => 'deposit']
+        ));
+        $this->assertRejected('conflict', fn () => $this->runs->act(
+            $this->userId, $run['run'], $run['version'], self::REQUEST, ['t' => 'deposit', 'n' => 101]
+        ));
+        $this->assertSame($row, $this->row($run['run']));
+        $this->assertSame(2, $this->requestCount());
+    }
+
+    // C9. Kills incrementing the response version without persisting it or skipping the RNG counter write.
+    public function testTravelPersistsTheEngineStateVersionAndCounter(): void
+    {
+        $run = $this->runs->create($this->userId, 'fair', false);
+        $before = $this->row($run['run']);
+        $expected = State::fromArray(json_decode($before['state'], true, flags: JSON_THROW_ON_ERROR));
+        $rng = new HmacRng(hex2bin($before['rng_secret']), (int) $before['rng_counter']);
+        $intent = $run['legal'][0];
+        Engine::apply($expected, $intent, Pack::load('city'), $rng);
+
+        $response = $this->runs->act($this->userId, $run['run'], $run['version'], self::REQUEST, $intent);
+        $after = $this->row($run['run']);
+        $this->assertGreaterThan((int) $before['rng_counter'], $rng->counter());
+        $this->assertSame($rng->counter(), (int) $after['rng_counter']);
+        $this->assertSame($run['version'] + 1, $response['version']);
+        $this->assertSame($response['version'], (int) $after['version']);
+        $this->assertSame($expected->toArray(), json_decode($after['state'], true, flags: JSON_THROW_ON_ERROR));
+        $this->assertArrayNotHasKey('rng_secret', $response);
+        $this->assertArrayNotHasKey('rng_counter', $response);
+    }
+
+    // C9. Kills dropping the initial stale version check.
+    public function testStaleVersionDoesNotChangeTheRun(): void
+    {
+        $run = $this->runs->create($this->userId, 'classic', false);
+        $this->runs->act($this->userId, $run['run'], $run['version'], self::REQUEST, self::DEPOSIT);
+        $row = $this->row($run['run']);
+
+        $this->assertRejected('conflict', fn () => $this->runs->act(
+            $this->userId, $run['run'], $run['version'], self::OTHER_REQUEST, self::DEPOSIT
+        ));
+        $this->assertSame($row, $this->row($run['run']));
+        $this->assertSame(1, $this->requestCount());
+    }
+
+    // C9. Kills dropping AND version = ? from the write despite the version check on read.
+    public function testTwoActsThatReadTheSameVersionCannotBothSpend(): void
+    {
+        $run = $this->runs->create($this->userId, 'classic', false);
+        $db = $this->container['db'];
+        $interleavedDb = $this->createPartialMock(Database::class, [
+            'getConnection', 'startTransaction', 'closeTransaction', 'cancelTransaction', 'closeConnection',
+        ]);
+        $interleavedDb->method('getConnection')->willReturn($this->pdo);
+        $interleavedDb->method('closeTransaction')->willReturnCallback([$db, 'closeTransaction']);
+        $interleavedDb->method('cancelTransaction')->willReturnCallback([$db, 'cancelTransaction']);
+        $interleavedDb->expects($this->once())->method('startTransaction')->willReturnCallback(function () use ($db, $run) {
+            $this->runs->act($this->userId, $run['run'], $run['version'], self::REQUEST, self::DEPOSIT);
+            $db->startTransaction();
+        });
+        $interleaved = new RunModel(new Container(['db' => $interleavedDb]));
+
+        $this->assertRejected('conflict', fn () => $interleaved->act(
+            $this->userId, $run['run'], $run['version'], self::OTHER_REQUEST, ['t' => 'deposit', 'n' => 200]
+        ));
+        $row = $this->row($run['run']);
+        $state = json_decode($row['state'], true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame($run['cash'] - 100, $state['cash']);
+        $this->assertSame($run['version'] + 1, (int) $row['version']);
+        $this->assertSame(1, $this->requestCount());
+    }
+
+    // C9. Kills relaxing the request ID pattern, including allowing a trailing newline.
+    public function testInvalidRequestIdsDoNotChangeTheRun(): void
+    {
+        $run = $this->runs->create($this->userId, 'classic', false);
+        $row = $this->row($run['run']);
+        foreach (['', substr(self::REQUEST, 1), strtoupper(self::REQUEST), self::REQUEST."\n", str_repeat('g', 32)] as $id) {
+            $this->assertRejected('bad_request', fn () => $this->runs->act(
+                $this->userId, $run['run'], $run['version'], $id, self::DEPOSIT
+            ));
+        }
+        $this->assertSame($row, $this->row($run['run']));
+        $this->assertSame(0, $this->requestCount());
+    }
+
+    private function assertRejected(string $code, callable $act): void
+    {
+        try {
+            $act();
+            $this->fail("Expected RunRejected($code)");
+        } catch (RunRejected $e) {
+            $this->assertSame($code, $e->getMessage());
+        }
+    }
+
+    private function row(string $id): array
+    {
+        $statement = $this->pdo->prepare('SELECT * FROM streetdeal_runs WHERE id = ?');
+        $statement->execute([$id]);
+        return $statement->fetch(PDO::FETCH_ASSOC);
+    }
+
+    private function requestCount(): int
+    {
+        return (int) $this->pdo->query('SELECT COUNT(*) FROM streetdeal_requests')->fetchColumn();
+    }
+}

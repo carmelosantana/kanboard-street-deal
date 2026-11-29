@@ -1,0 +1,158 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kanboard\Plugin\StreetDeal\Model;
+
+use InvalidArgumentException;
+use Kanboard\Core\Base;
+use Kanboard\Plugin\StreetDeal\Engine\Difficulty;
+use Kanboard\Plugin\StreetDeal\Engine\Engine;
+use Kanboard\Plugin\StreetDeal\Engine\HmacRng;
+use Kanboard\Plugin\StreetDeal\Engine\IntentRejected;
+use Kanboard\Plugin\StreetDeal\Engine\Pack;
+use Kanboard\Plugin\StreetDeal\Engine\Projection;
+use Kanboard\Plugin\StreetDeal\Engine\State;
+use PDO;
+use PDOStatement;
+use Throwable;
+
+final class RunModel extends Base
+{
+    public function create(int $userId, string $difficulty, bool $isBot): array
+    {
+        try {
+            $preset = Difficulty::get($difficulty);
+        } catch (InvalidArgumentException $e) {
+            throw new RunRejected('bad_request', previous: $e);
+        }
+
+        $id = bin2hex(random_bytes(16));
+        $pack = Pack::load('city');
+        $rng = HmacRng::fresh();
+        $state = Engine::newRun($pack, $preset, $rng);
+        $response = ['run' => $id] + Projection::forClient($state, $pack, 0);
+
+        $this->db->startTransaction();
+        try {
+            // Serialize restarts on the player's existing row, even when they have no run yet.
+            $this->execute('UPDATE users SET id = id WHERE id = ?', [$userId]);
+            $now = time();
+            // The row status is authoritative for lifecycle changes outside a game move.
+            $this->execute(
+                "UPDATE streetdeal_runs SET status = 'forfeit', version = version + 1, updated_at = ?
+                 WHERE user_id = ? AND difficulty = ? AND status = 'open'",
+                [$now, $userId, $difficulty],
+            );
+            $this->execute(
+                'INSERT INTO streetdeal_runs
+                    (id, user_id, difficulty, ruleset, status, version, state, rng_secret, rng_counter,
+                     is_bot, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [
+                    $id, $userId, $difficulty, $pack->ruleset, $state->status, 0,
+                    json_encode($state->toArray(), JSON_THROW_ON_ERROR),
+                    bin2hex($rng->secret()), $rng->counter(), (int) $isBot, $now, $now,
+                ],
+            );
+            $this->db->closeTransaction();
+        } catch (Throwable $e) {
+            $this->db->cancelTransaction();
+            throw $e;
+        }
+
+        return $response;
+    }
+
+    public function act(int $userId, string $runId, int $version, string $requestId, array $intent): array
+    {
+        if (preg_match('/\A[a-f0-9]{32}\z/', $requestId) !== 1) {
+            throw new RunRejected('bad_request');
+        }
+
+        $row = $this->execute(
+            'SELECT * FROM streetdeal_runs WHERE id = ? AND user_id = ?',
+            [$runId, $userId],
+        )->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) {
+            throw new RunRejected('not_found');
+        }
+
+        ksort($intent);
+        $request = ['version' => $version, 'intent' => $intent];
+        $saved = $this->replay($runId, $requestId, $request);
+        if ($saved !== null) {
+            return $saved;
+        }
+        if ((int) $row['version'] !== $version || $row['status'] !== 'open') {
+            throw new RunRejected('conflict');
+        }
+
+        $state = State::fromArray(json_decode($row['state'], true, flags: JSON_THROW_ON_ERROR));
+        $pack = Pack::load('city');
+        $rng = new HmacRng(hex2bin($row['rng_secret']), (int) $row['rng_counter']);
+        try {
+            Engine::apply($state, $intent, $pack, $rng);
+        } catch (IntentRejected $e) {
+            throw new RunRejected($e->getMessage(), previous: $e);
+        }
+
+        $nextVersion = $version + 1;
+        $response = ['run' => $runId] + Projection::forClient($state, $pack, $nextVersion);
+
+        // Start with the conditional write so SQLite need not upgrade a read transaction.
+        $this->db->startTransaction();
+        try {
+            $now = time();
+            $updated = $this->execute(
+                'UPDATE streetdeal_runs SET state = ?, status = ?, rng_counter = ?, version = ?, updated_at = ?
+                 WHERE id = ? AND version = ?',
+                [
+                    json_encode($state->toArray(), JSON_THROW_ON_ERROR), $state->status,
+                    $rng->counter(), $nextVersion, $now, $runId, $version,
+                ],
+            );
+            if ($updated->rowCount() === 1) {
+                $this->execute(
+                    'INSERT INTO streetdeal_requests (run_id, request_id, response, created_at) VALUES (?, ?, ?, ?)',
+                    [$runId, $requestId, json_encode($request + ['response' => $response], JSON_THROW_ON_ERROR), $now],
+                );
+                $this->db->closeTransaction();
+                return $response;
+            }
+            $this->db->cancelTransaction();
+        } catch (Throwable $e) {
+            $this->db->cancelTransaction();
+            throw $e;
+        }
+
+        // A concurrent exact retry can lose the write race after missing the first lookup.
+        return $this->replay($runId, $requestId, $request) ?? throw new RunRejected('conflict');
+    }
+
+    private function replay(string $runId, string $requestId, array $request): ?array
+    {
+        $json = $this->execute(
+            'SELECT response FROM streetdeal_requests WHERE run_id = ? AND request_id = ?',
+            [$runId, $requestId],
+        )->fetchColumn();
+        if ($json === false) {
+            return null;
+        }
+
+        $saved = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        if ($saved['version'] !== $request['version'] || $saved['intent'] !== $request['intent']) {
+            throw new RunRejected('conflict');
+        }
+
+        return $saved['response'];
+    }
+
+    private function execute(string $sql, array $values): PDOStatement
+    {
+        // Prepare directly on PicoDb's connection to keep bound values out of its query logs.
+        $statement = $this->db->getConnection()->prepare($sql);
+        $statement->execute($values);
+        return $statement;
+    }
+}

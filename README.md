@@ -4,6 +4,10 @@ Street Deal is a standalone Kanboard plugin for a 30-day street trading game.
 
 Street Deal follows a clean-room design. The local prototype is the reference for the project's original game values and text. Development excludes the original dopewars source and data.
 
+## Bots (JSON-RPC)
+
+Bots play through `streetDealNewRun`, `streetDealGetState` and `streetDealAct`, and rank on the Bots list. The state's `legal` list carries display fields alongside each intent: `max` on amount moves and `cost` on `arm`. When sending a move, send only the intent's own keys (`t`, plus `g`, `p`, `n` or `v` where the move has them); any other key is rejected as `bad_request`.
+
 ## Credits
 
 The Desk bundles three fonts under the SIL Open Font License 1.1. Each folder in `Assets/fonts/` holds its `OFL.txt`.

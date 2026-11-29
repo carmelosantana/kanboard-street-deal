@@ -233,41 +233,48 @@ final class Engine
     {
         $pending = $state->pending;
 
-        switch ($pending['type']) {
-            case 'patrol':
-                self::answerPatrol($state, $pending, $answer, $rng);
-                break;
-            case 'coat':
-            case 'pistol':
-                if ($answer === 'no') {
-                    break;
-                }
+        if ($pending['type'] === 'patrol') {
+            [$kind, $text] = self::answerPatrol($state, $pending, $answer, $pack, $rng);
+        } else {
+            $cost = self::money($pack, $pending['cost']);
+            if ($answer === 'no') {
+                $kind = $pending['type'] . '_declined';
+                $text = sprintf($pack->text[$kind], $cost);
+            } else {
                 $state->cash -= $pending['cost'];
                 if ($pending['type'] === 'coat') {
                     $state->capacity += $pending['capacity'];
+                    $kind = 'coat_bought';
+                    $text = sprintf($pack->text[$kind], $cost, $pending['capacity']);
                 } else {
                     $state->guns++;
+                    $kind = 'pistol_bought';
+                    $text = sprintf($pack->text[$kind], $cost);
                 }
-                break;
+            }
         }
 
         $state->pending = null;
         if ($state->health <= 0) {
             $state->status = 'dead';
+            $kind = 'death';
+            $text .= ' ' . $pack->text[$kind];
         } elseif ($state->day >= $pack->days) {
             $state->status = 'finished';
         }
+        $state->log[] = ['kind' => $kind, 'text' => $text, 'day' => $state->day];
     }
 
-    private static function answerPatrol(State $state, array $pending, string $answer, Rng $rng): void
+    /** @return array{string, string} Ledger kind and text. */
+    private static function answerPatrol(State $state, array $pending, string $answer, Pack $pack, Rng $rng): array
     {
         switch ($answer) {
             case 'pay':
                 $state->cash -= $pending['fee'];
-                return;
+                return ['paid', sprintf($pack->text['paid'], self::money($pack, $pending['fee']))];
             case 'run':
                 if ($rng->float() < 0.55) {
-                    return;
+                    return ['escaped', $pack->text['escaped']];
                 }
                 $damage = $rng->int(10, 30);
                 break;
@@ -275,8 +282,9 @@ final class Engine
                 $cops = $pending['cops'];
                 $winChance = min(90, 20 + 25 * $state->guns - 5 * ($cops - 1)) / 100;
                 if ($rng->float() < $winChance) {
-                    $state->cash += 100 * $rng->int(5, 15) * $cops;
-                    return;
+                    $reward = 100 * $rng->int(5, 15) * $cops;
+                    $state->cash += $reward;
+                    return ['win', sprintf($pack->text['win'], self::money($pack, $reward))];
                 }
                 $damage = max(10, $rng->int(20, 45) - 5 * $state->guns);
                 break;
@@ -286,14 +294,26 @@ final class Engine
 
         $seize = 0.5 * Difficulty::get($state->difficulty)->seize;
         $state->health = max(0, $state->health - $damage);
+        $seized = 0;
         foreach ($state->hold as $good => $quantity) {
-            $remaining = $quantity - (int) round($quantity * $seize);
+            $taken = (int) round($quantity * $seize);
+            $seized += $taken;
+            $remaining = $quantity - $taken;
             if ($remaining === 0) {
                 unset($state->hold[$good], $state->paid[$good]);
             } else {
                 $state->hold[$good] = $remaining;
             }
         }
+
+        return $answer === 'run'
+            ? ['caught', sprintf($pack->text['caught'], $damage, $seized)]
+            : ['lost', sprintf($pack->text['lost'], $damage)];
+    }
+
+    private static function money(Pack $pack, int $amount): string
+    {
+        return $pack->currency . number_format($amount, 0, '.', ',');
     }
 
     private static function trade(State $state, string $action, string $good, int $quantity): void

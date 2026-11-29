@@ -11,6 +11,8 @@ use PHPUnit\Framework\TestCase;
 
 final class PatrolTest extends TestCase
 {
+    private const ARRIVAL = ['kind' => 'patrol', 'text' => 'A squad car pulls up.', 'day' => 2];
+
     /** @dataProvider rejectedAnswers */
     public function testRejectedAnswerLeavesPendingAndStateUnchanged(array $overrides, mixed $answer): void
     {
@@ -55,6 +57,7 @@ final class PatrolTest extends TestCase
         $this->assertSame(100, $state->health);
         $this->assertSame(['weed' => 9, 'ludes' => 4, 'acid' => 1], $state->hold);
         $this->assertNull($state->pending);
+        $this->assertOutcome($state, 'paid', '$200');
     }
 
     public function testRunEscapesBelowTheCatchBoundary(): void
@@ -67,10 +70,11 @@ final class PatrolTest extends TestCase
         $this->assertSame(100, $state->health);
         $this->assertSame(['weed' => 9, 'ludes' => 4, 'acid' => 1], $state->hold);
         $this->assertNull($state->pending);
+        $this->assertOutcome($state, 'escaped', 'alley');
     }
 
     /** @dataProvider catches */
-    public function testRunCaughtSeizesEachGoodAndPreservesRemainingCostBasis(string $difficulty, array $hold): void
+    public function testRunCaughtSeizesEachGoodAndPreservesRemainingCostBasis(string $difficulty, array $hold, int $seized): void
     {
         // D5, D7. Mutations: escape at 0.55, ignore the difficulty multiplier, or leave cost basis for confiscated goods.
         $state = $this->state(['difficulty' => $difficulty]);
@@ -81,13 +85,14 @@ final class PatrolTest extends TestCase
         $this->assertSame($hold, $state->hold);
         $this->assertSame(['weed' => 75, 'ludes' => 40], $state->paid);
         $this->assertNull($state->pending);
+        $this->assertOutcome($state, 'caught', '23 damage', "$seized units");
     }
 
     public static function catches(): array
     {
         return [
-            'classic takes 75 percent' => ['classic', ['weed' => 2, 'ludes' => 1]],
-            'fair takes 50 percent' => ['fair', ['weed' => 4, 'ludes' => 2]],
+            'classic takes 75 percent' => ['classic', ['weed' => 2, 'ludes' => 1], 11],
+            'fair takes 50 percent' => ['fair', ['weed' => 4, 'ludes' => 2], 8],
         ];
     }
 
@@ -101,6 +106,7 @@ final class PatrolTest extends TestCase
         $this->assertSame(4700, $state->cash);
         $this->assertSame(100, $state->health);
         $this->assertNull($state->pending);
+        $this->assertOutcome($state, 'win', '$4,500');
     }
 
     public function testFightAtTheThresholdLosesAndGunsReduceDamage(): void
@@ -114,6 +120,7 @@ final class PatrolTest extends TestCase
         $this->assertSame(200, $state->cash);
         $this->assertSame(['weed' => 2, 'ludes' => 1], $state->hold);
         $this->assertNull($state->pending);
+        $this->assertOutcome($state, 'lost', '35 damage');
     }
 
     public function testFightCapsWinChanceAndFloorsDamage(): void
@@ -126,23 +133,34 @@ final class PatrolTest extends TestCase
         $this->assertSame(90, $state->health);
         $this->assertSame(200, $state->cash);
         $this->assertNull($state->pending);
+        $this->assertOutcome($state, 'lost', '10 damage');
     }
 
-    public function testLethalPatrolEndsTheRunEvenOnTheLastDay(): void
+    /** @dataProvider lethalAnswers */
+    public function testLethalPatrolEndsTheRunEvenOnTheLastDay(string $answer, array $draws, array $details): void
     {
         // D12. Mutations: use health < 0 for death or let the day limit overwrite dead.
         $state = $this->state(['day' => 30, 'health' => 20]);
 
-        $this->answer($state, 'fight', [0.90, 20]);
+        $this->answer($state, $answer, $draws);
 
         $this->assertSame(0, $state->health);
         $this->assertSame('dead', $state->status);
         $this->assertNull($state->pending);
         $this->assertFalse(Engine::go($state, 'les', Pack::load('city'), new ScriptedRng([])));
+        $this->assertOutcome($state, 'death', 'run is over', ...$details);
+    }
+
+    public static function lethalAnswers(): array
+    {
+        return [
+            'fight lost' => ['fight', [0.90, 20], ['20 damage']],
+            'run caught' => ['run', [0.55, 20], ['20 damage', '11 units']],
+        ];
     }
 
     /** @dataProvider offerAnswers */
-    public function testOfferAnswersResolveAtExactCostOrDeclineForFree(string $answer, array $pending, array $expected): void
+    public function testOfferAnswersResolveAtExactCostOrDeclineForFree(string $answer, array $pending, array $expected, string $kind, array $details): void
     {
         // D7, D12. Mutations: require more than the cost, buy on no, or leave a resolved last-day offer open.
         $state = $this->state(['pending' => $pending, 'cash' => $pending['cost'], 'day' => 30]);
@@ -152,6 +170,7 @@ final class PatrolTest extends TestCase
         $this->assertSame($expected, [$state->cash, $state->capacity, $state->guns]);
         $this->assertNull($state->pending);
         $this->assertSame('finished', $state->status);
+        $this->assertOutcome($state, $kind, ...$details);
     }
 
     public static function offerAnswers(): array
@@ -160,16 +179,29 @@ final class PatrolTest extends TestCase
         $pistol = ['type' => 'pistol', 'cost' => 300];
 
         return [
-            'buy coat' => ['yes', $coat, [0, 80, 0]],
-            'decline coat' => ['no', $coat, [400, 60, 0]],
-            'buy pistol' => ['yes', $pistol, [0, 60, 1]],
-            'decline pistol' => ['no', $pistol, [300, 60, 0]],
+            'buy coat' => ['yes', $coat, [0, 80, 0], 'coat_bought', ['$400', '20 pockets']],
+            'decline coat' => ['no', $coat, [400, 60, 0], 'coat_declined', ['$400']],
+            'buy pistol' => ['yes', $pistol, [0, 60, 1], 'pistol_bought', ['$300']],
+            'decline pistol' => ['no', $pistol, [300, 60, 0], 'pistol_declined', ['$300']],
         ];
     }
 
     private function answer(State $state, mixed $answer, array $draws = []): void
     {
         Engine::apply($state, ['t' => 'answer', 'v' => $answer], Pack::load('city'), new ScriptedRng($draws));
+    }
+
+    private function assertOutcome(State $state, string $kind, string ...$details): void
+    {
+        // D6, D7, D12. Mutations: skip or overwrite the outcome, log twice on death, or report the wrong amount.
+        $this->assertCount(2, $state->log, 'Expected one new ledger entry');
+        $this->assertSame(self::ARRIVAL, $state->log[0]);
+        $entry = $state->log[1];
+        $this->assertSame($kind, $entry['kind']);
+        $this->assertSame($state->day, $entry['day']);
+        foreach ($details as $detail) {
+            $this->assertStringContainsString($detail, $entry['text']);
+        }
     }
 
     private function state(array $overrides = []): State
@@ -188,6 +220,7 @@ final class PatrolTest extends TestCase
             'pending' => ['type' => 'patrol', 'fee' => 200, 'cops' => 1],
             'hold' => ['weed' => 9, 'ludes' => 4, 'acid' => 1],
             'paid' => ['weed' => 75, 'ludes' => 40, 'acid' => 1500],
+            'log' => [self::ARRIVAL],
         ], $overrides));
     }
 }

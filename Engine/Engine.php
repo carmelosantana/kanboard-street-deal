@@ -140,6 +140,12 @@ final class Engine
             throw new IntentRejected('bad_request');
         }
 
+        self::applyLegalIntent($state, $action, $intent, $pack, $rng);
+        Invariants::assert($state, $pack);
+    }
+
+    private static function applyLegalIntent(State $state, string $action, array $intent, Pack $pack, ?Rng $rng): void
+    {
         if ($action === 'go' || $action === 'answer') {
             if ($rng === null) {
                 throw new IntentRejected('bad_request');

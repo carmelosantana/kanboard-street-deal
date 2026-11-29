@@ -1,9 +1,10 @@
 import {paint, windows} from './retro-kit.js';
 
 const root = document.querySelector('#street-deal');
-const viewUrl = new URL(root.dataset.moduleUrl, location.href);
+const deskUrl = new URL(root.dataset.moduleUrl, location.href);
+const viewUrl = new URL(deskUrl);
 viewUrl.searchParams.set('asset', 'view');
-const {intentFor, logNodes, marketRows, phoneOrder} = await import(viewUrl.href);
+const {endScreen, intentFor, logNodes, marketRows, phoneOrder, scoreUrl, seasonOptions} = await import(viewUrl.href);
 
 const byId = id => root.querySelector('#sd-' + id);
 const city = JSON.parse(root.dataset.city);
@@ -75,7 +76,10 @@ function deskInit() {
     }
     const wm = windows(desktop, () => !phone.matches);
     wm.activate(byId('w-market'));
-    menu('file', Object.entries(difficulties).map(([id, label]) => button(label, () => selectDifficulty(id))));
+    menu('file', Object.entries(difficulties).flatMap(([id, label]) => [
+        button('Resume · ' + label, () => selectDifficulty(id)),
+        button('New run · ' + label, () => createRun(id, true)),
+    ]));
     menu('window', phoneOrder().map(key => button(titles[key], () => {
         wm.show('sd-w-' + key);
         if (phone.matches) byId('w-' + key).scrollIntoView({block: 'start'});
@@ -296,20 +300,82 @@ function renderEvent() {
     }
 }
 
-function deskRender() {
-    const current = projection;
-    desktop.hidden = !current;
-    lobby.hidden = Boolean(current && current.status === 'open');
-    day.textContent = current ? formatDay(current) + ' · ' + money(current.cash) : difficulties[difficulty];
-    renderTradeMenu();
-    if (!current || current.status !== 'open') {
-        const label = difficulties[difficulty];
-        const summary = current
-            ? (current.status === 'dead' ? 'Run ended' : 'Run complete') + ' · Net worth ' + money(current.netWorth)
-            : label + ' · No open run';
-        lobby.replaceChildren(node('p', summary), button('Start ' + label + ' run', createRun));
+function renderEndScreen(current) {
+    const label = difficulties[difficulty];
+    const result = endScreen(current, [], undefined);
+    const heading = node('h2', result.outcome);
+    const best = node('p');
+    const filters = node('fieldset', '', 'sd-score-filters');
+    const season = node('select');
+    const seasonLabel = node('label', 'Season ');
+    seasonLabel.append(season);
+    const board = node('div', 'Loading scores…', 'sd-score-board');
+    board.setAttribute('aria-live', 'polite');
+    let list = 'humans';
+    let selectedSeason = '';
+
+    const toggles = Object.entries(result.lists).map(([id, name]) => [id,
+        button(name, () => withRequest(() => loadBoard(id, selectedSeason))),
+    ]);
+    filters.append(seasonLabel, ...toggles.map(([, control]) => control));
+    season.addEventListener('change', () => withRequest(() => loadBoard(list, season.value)));
+
+    function renderFilters(options) {
+        season.replaceChildren(...options.map(({value, label}) => {
+            const option = node('option', label);
+            option.value = value;
+            return option;
+        }));
+        season.value = selectedSeason;
+        for (const [id, control] of toggles) {
+            control.classList.toggle('on', list === id);
+            control.setAttribute('aria-pressed', String(list === id));
+        }
     }
-    if (current) {
+
+    async function loadBoard(nextList, nextSeason) {
+        filters.disabled = true;
+        try {
+            const url = scoreUrl(deskUrl, difficulty, nextList, nextSeason);
+            const data = await read(await fetch(url, {cache: 'no-store'}));
+            list = nextList;
+            selectedSeason = nextSeason;
+            const scores = endScreen(current, data.rows, data.best);
+            const rows = node('ol');
+            for (const row of scores.rows) {
+                const item = node('li');
+                item.append(node('span', row.name));
+                if (row.mark) item.append(node('small', row.mark, 'sd-score-mark'));
+                item.append(node('span', money(row.score), 'sd-score-value'));
+                rows.append(item);
+            }
+            best.textContent = 'Personal best · ' + (scores.best == null ? 'Unavailable' : money(scores.best));
+            board.replaceChildren(scores.rows.length ? rows : node('p', 'No scores yet.'));
+            renderFilters(seasonOptions(data.seasons, data.current_season));
+        } catch (error) {
+            if (board.textContent === 'Loading scores…') board.textContent = 'Scores unavailable.';
+            throw error;
+        } finally {
+            season.value = selectedSeason;
+            filters.disabled = false;
+        }
+    }
+
+    best.textContent = 'Personal best · Unavailable';
+    renderFilters(seasonOptions());
+    lobby.replaceChildren(heading, node('p', 'Score · ' + money(result.score)), best,
+        node('h3', label + ' Top 10'), filters, board, button('Start ' + label + ' run', () => createRun(difficulty)));
+    return loadBoard(list, selectedSeason);
+}
+
+async function deskRender() {
+    const current = projection;
+    const playing = current?.status === 'open';
+    desktop.hidden = !playing;
+    lobby.hidden = playing;
+    day.textContent = current ? formatDay(current) + ' · ' + money(current.cash) : difficulties[difficulty];
+    if (playing) {
+        renderTradeMenu();
         renderView();
         renderMarket();
         renderChart();
@@ -328,9 +394,16 @@ function deskRender() {
         log.replaceChildren(ledger);
         log.scrollTop = log.scrollHeight;
     } else {
+        menu('trade', []);
         menu('travel', []);
     }
     renderEvent();
+    if (!playing) {
+        if (current) return renderEndScreen(current);
+        const label = difficulties[difficulty];
+        lobby.replaceChildren(node('p', label + ' · No open run'),
+            button('Start ' + label + ' run', () => createRun(difficulty)));
+    }
 }
 
 async function withRequest(work) {
@@ -369,17 +442,19 @@ async function loadState(selected) {
     const latest = response.status === 404 ? null : await read(response);
     difficulty = selected;
     projection = latest;
-    deskRender();
+    await deskRender();
 }
 
 function selectDifficulty(selected) {
     return withRequest(() => loadState(selected));
 }
 
-function createRun() {
+function createRun(selected, confirmForfeit = false) {
     return withRequest(async () => {
-        projection = await read(await post(root.dataset.createUrl, {difficulty}));
-        deskRender();
+        if (confirmForfeit && !globalThis.confirm('Any open ' + difficulties[selected] + ' run will be forfeited. Start a new run?')) return;
+        projection = await read(await post(root.dataset.createUrl, {difficulty: selected}));
+        difficulty = selected;
+        await deskRender();
     });
 }
 
@@ -399,8 +474,8 @@ function act(intent) {
             return;
         }
         projection = await read(response);
-        deskRender();
-        if (intent.t === 'go' && phone.matches) desktop.scrollIntoView({block: 'start'});
+        await deskRender();
+        if (!desktop.hidden && intent.t === 'go' && phone.matches) desktop.scrollIntoView({block: 'start'});
     });
 }
 

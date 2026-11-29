@@ -49,6 +49,22 @@
 
 #sd-message:not(:empty), #sd-lobby { padding: 10px 12px; }
 #sd-lobby p { margin: 0 0 8px; }
+#sd-lobby h2, #sd-lobby h3 { color: inherit; font-family: var(--font-label); margin: 0 0 8px; }
+#sd-lobby .sd-score-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 8px;
+    padding: 0;
+    border: 0;
+}
+#sd-lobby .sd-score-filters select { font: inherit; background: var(--card); color: var(--foreground); }
+#sd-lobby .sd-score-board { max-width: 32rem; margin-bottom: 8px; overflow-wrap: anywhere; }
+#sd-lobby .sd-score-board ol { margin: 0; padding-inline-start: 2rem; }
+#sd-lobby .sd-score-board li { padding-block: 4px; border-bottom: 1px solid var(--row-line); }
+#sd-lobby .sd-score-mark { margin-inline-start: 6px; }
+#sd-lobby .sd-score-value { float: inline-end; margin-inline-start: 8px; font-variant-numeric: tabular-nums; }
 
 #sd-desktop { height: 745px; overflow: auto; z-index: 0; }
 #sd-desktop .win { width: calc(44% - 16px); left: 10px; }

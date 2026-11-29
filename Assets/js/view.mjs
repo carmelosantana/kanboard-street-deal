@@ -28,3 +28,39 @@ export function intentFor(button, qty) {
     if (max !== undefined) intent.n = qty === 'max' ? max : Math.min(Number(qty), max);
     return intent;
 }
+
+export function endScreen(projection, top, best) {
+    const outcomes = {
+        dead: 'Dead — not ranked',
+        forfeit: 'Run forfeited',
+        finished: projection.rank == null ? 'Run complete' : 'Rank ' + projection.rank,
+    };
+    return {
+        outcome: outcomes[projection.status],
+        score: projection.netWorth,
+        best,
+        lists: {humans: 'Humans', bots: 'Bots'},
+        rows: top.slice(0, 10).map(({name, score, is_admin}) => ({name, score, mark: is_admin ? 'admin' : ''})),
+    };
+}
+
+export function seasonOptions(seasons = [], current) {
+    return [
+        {value: '', label: current ? current + ' (current)' : 'Current season'},
+        ...seasons.filter(season => season !== current).map(season => ({value: season, label: season})),
+    ];
+}
+
+export function scoreUrl(deskUrl, difficulty, list, season) {
+    const url = new URL(deskUrl);
+    if (url.searchParams.has('controller')) {
+        url.searchParams.set('controller', 'ScoreController');
+        url.searchParams.set('action', 'board');
+    } else {
+        url.pathname = url.pathname.replace(/\/$/, '') + '/scores';
+    }
+    url.searchParams.set('difficulty', difficulty);
+    url.searchParams.set('list', list);
+    if (season) url.searchParams.set('season', season);
+    return url;
+}

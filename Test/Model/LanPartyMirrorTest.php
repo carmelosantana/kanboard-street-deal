@@ -54,6 +54,26 @@ final class LanPartyMirrorTest extends Base
         ]]]], $calls);
     }
 
+    // D9. Kills clamping a finished score to zero or dropping a run that finishes in debt.
+    public function testMirrorsFinishedRunInDebtWithoutLoggingAnError(): void
+    {
+        $scores = [];
+        $this->installRecorder(static function (string $game, int $userId, int $score) use (&$scores): void {
+            $scores[] = $score;
+        });
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->never())->method('error');
+        $this->container['logger'] = $logger;
+        $runId = $this->createLastMove(debt: 20_000);
+
+        $response = $this->finish($runId);
+
+        $this->assertSame('finished', $response['status']);
+        $score = $this->localScore($runId);
+        $this->assertLessThan(0, $score);
+        $this->assertSame([$score], $scores);
+    }
+
     // D9. Kills requiring LanParty to finish and store a run.
     public function testFinishesWithoutScoreHosting(): void
     {
@@ -97,7 +117,7 @@ final class LanPartyMirrorTest extends Base
         };
     }
 
-    private function createLastMove(bool $isBot = false): string
+    private function createLastMove(bool $isBot = false, int $debt = 0): string
     {
         $runId = $this->runs->create($this->userId, 'fair', $isBot)['run'];
         $statement = $this->pdo->prepare('SELECT state FROM streetdeal_runs WHERE id = ?');
@@ -105,7 +125,7 @@ final class LanPartyMirrorTest extends Base
         $state = json_decode($statement->fetchColumn(), true, flags: JSON_THROW_ON_ERROR);
         $state['day'] = 30;
         $state['cash'] = 15_000;
-        $state['debt'] = 0;
+        $state['debt'] = $debt;
         $state['pending'] = ['type' => 'coat', 'cost' => 400, 'capacity' => 20];
         $this->pdo->prepare('UPDATE streetdeal_runs SET state = ? WHERE id = ?')
             ->execute([json_encode($state, JSON_THROW_ON_ERROR), $runId]);

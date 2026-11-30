@@ -13,7 +13,7 @@
   "scoring": {
     "order": "high",
     "unit": "$",
-    "max": 9223372036854775807,
+    "max": 9007199254740991,
     "ruleset": "city-1",
     "modes": [
       { "id": "classic", "label": "Classic" },

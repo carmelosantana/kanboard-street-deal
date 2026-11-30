@@ -45,7 +45,7 @@ final class LanPartyRegistrationTest extends Base
         $this->assertSame([
             'order' => 'high',
             'unit' => '$',
-            'max' => PHP_INT_MAX, // The signed BIGINT ceiling, also SQLite's INTEGER ceiling on 64-bit PHP.
+            'max' => 9_007_199_254_740_991, // JavaScript's Number.MAX_SAFE_INTEGER.
             'ruleset' => Pack::load('city')->ruleset,
             'modes' => [
                 ['id' => Difficulty::get('classic')->id, 'label' => 'Classic'],
@@ -53,6 +53,14 @@ final class LanPartyRegistrationTest extends Base
             ],
             'shared' => false,
         ], $manifest['scoring']);
+    }
+
+    // D9. Kills a plugin version bump that leaves the game manifest version behind.
+    public function testManifestVersionMatchesPluginVersion(): void
+    {
+        $manifest = json_decode(file_get_contents(self::GAME_PATH.'/game.json'), true, flags: JSON_THROW_ON_ERROR);
+
+        $this->assertSame((new Plugin($this->container))->getPluginVersion(), $manifest['version']);
     }
 
     // D9. Kills replacing other plugins' entries or forgetting to register Street Deal.

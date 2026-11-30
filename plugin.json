@@ -1,7 +1,7 @@
 {
     "name": "StreetDeal",
     "description": "A 30-day street trading game for Kanboard.",
-    "version": "1.0.2",
+    "version": "1.1.0",
     "author": "Carmelo Santana",
     "license": "MIT",
     "homepage": "https://github.com/carmelosantana/kanboard-street-deal",
@@ -10,8 +10,8 @@
     "recommends": [
         {
             "plugin": "LanParty",
-            "min_version": "0.2.0",
-            "reason": "lists Street Deal in the launcher"
+            "min_version": "0.4.0",
+            "reason": "shares scores on LAN Party lists"
         },
         {
             "plugin": "Agents",

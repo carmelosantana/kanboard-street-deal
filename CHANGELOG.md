@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 — unreleased
+
+- Street Deal appears in the LAN Party launcher starting with LAN Party 0.4.0 and mirrors completed runs to its Humans and Bots score lists, including negative scores from runs that finish in debt.
+- Existing scores are copied in batches when players open the Street Deal Desk with a compatible LAN Party installation. LAN Party is optional.
+
 ## 1.0.2 — 2026-11-29
 
 - Controllers are renamed `StreetDealDeskController`, `StreetDealRunController` and `StreetDealScoreController`.

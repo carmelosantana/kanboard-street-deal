@@ -17,6 +17,13 @@ class Plugin extends Base
         // Kanboard's plugin loader migrates Schema/ before calling initialize().
         $this->container['streetDealRateLimiter'] = static fn ($container) => new RateLimiter($container);
         $this->container['streetDealAgentFilter'] = static fn ($container) => new AgentFilter($container);
+        // LAN Party 0.4.0 introduced scoring for launch-out games.
+        if (isset($this->container['lanpartyScores'])) {
+            $this->container['lanpartyGames'] = array_merge(
+                $this->container['lanpartyGames'] ?? [],
+                [['plugin' => 'StreetDeal', 'path' => __DIR__.'/Games/streetdeal']],
+            );
+        }
         // D16. Kanboard fires no event on disable, so swap the stock user model for one that forfeits open runs
         // at once. Another plugin's user model, or one already resolved, is kept; the lazy sweep still covers it.
         if (!isset($this->container['streetDealForfeitsOnDisable'])) {

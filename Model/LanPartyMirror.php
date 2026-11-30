@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kanboard\Plugin\StreetDeal\Model;
 
 use Kanboard\Core\Base;
+use Kanboard\Plugin\LanParty\Model\ScoreRejected;
 use PDO;
 use PDOException;
 use Throwable;
@@ -49,8 +50,8 @@ final class LanPartyMirror extends Base
 
         $where = '';
         $params = [];
-        if ($cursor !== false && $cursor !== '') {
-            [$finishedAt, $runId] = explode(':', $cursor, 2);
+        if ($cursor !== false && preg_match('/\A([0-9]+):([a-f0-9]{32})\z/', $cursor, $parts) === 1) {
+            [, $finishedAt, $runId] = $parts;
             $where = ' WHERE (finished_at > ? OR (finished_at = ? AND run_id > ?))';
             $params = [(int) $finishedAt, (int) $finishedAt, $runId];
         }
@@ -68,8 +69,10 @@ final class LanPartyMirror extends Base
                 $this->record($runId, $score);
             } catch (Throwable $e) {
                 $this->logger->error('StreetDeal: LAN Party backfill failed for run '.$runId.': '.$e->getMessage());
-                $hasMore = true;
-                break;
+                if (!$e instanceof ScoreRejected) {
+                    $hasMore = true;
+                    break;
+                }
             }
             $nextCursor = $score['finished_at'].':'.$runId;
         }

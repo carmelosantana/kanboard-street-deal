@@ -7,6 +7,7 @@ require_once 'tests/units/Base.php';
 use Kanboard\Core\Http\Response;
 use Kanboard\Core\Plugin\Loader;
 use Kanboard\Model\UserModel;
+use Kanboard\Plugin\LanParty\Model\ScoreRejected;
 use Kanboard\Plugin\StreetDeal\Controller\StreetDealDeskController;
 use Kanboard\Plugin\StreetDeal\Model\LanPartyMirror;
 use Kanboard\Plugin\StreetDeal\Model\RunModel;
@@ -17,7 +18,7 @@ use Psr\Log\LoggerInterface;
 
 final class LanPartyMirrorTest extends Base
 {
-    use ReleasesConnection;
+    use ReleasesConnection { tearDown as private releaseConnection; }
 
     private const NOW = 1_800_000_000;
     private const REQUEST = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -35,6 +36,14 @@ final class LanPartyMirrorTest extends Base
         Schema\version_1($this->pdo);
         $this->userId = (new UserModel($this->container))->create(['username' => 'player']);
         $this->runs = new RunModel($this->container, static fn (): int => self::NOW);
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->pdo)) {
+            $this->pdo->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, false);
+        }
+        $this->releaseConnection();
     }
 
     // D9. Kills mirroring before commit, dropping bots, passing numeric strings, or mirroring a replay.
@@ -167,35 +176,87 @@ final class LanPartyMirrorTest extends Base
         $this->assertCount(502, $calls);
     }
 
-    // D9. Kills advancing the cursor before record() succeeds or continuing past a failure.
-    public function testBackfillStopsOnFailureAndRetriesTheFailedRow(): void
+    public static function backfillFailures(): array
     {
+        return ['permanent rejection' => [true], 'transient failure' => [false]];
+    }
+
+    // D9. Kills retrying a permanent rejection or advancing the cursor past a transient failure.
+    /** @dataProvider backfillFailures */
+    public function testBackfillHandlesRecordFailure(bool $permanent): void
+    {
+        if ($permanent && !class_exists(ScoreRejected::class)) {
+            $this->markTestSkipped('LAN Party ScoreRejected is unavailable.');
+        }
         foreach (range(1, 3) as $index) {
             $this->seedScore($index, self::NOW, $this->userId);
         }
 
         $fail = true;
         $calls = [];
-        $this->installRecorder(static function (string $game, int $userId, int $score, array $opts) use (&$calls, &$fail): void {
+        $this->installRecorder(static function (string $game, int $userId, int $score, array $opts) use (&$calls, &$fail, $permanent): void {
             $calls[] = $opts['run_ref'];
             if ($score === 2 && $fail) {
+                if ($permanent) {
+                    throw new ScoreRejected('bad_request', 'Unknown user.');
+                }
                 throw new RuntimeException('Score host unavailable');
             }
         });
         $logger = $this->createMock(LoggerInterface::class);
-        $logger->expects($this->once())->method('error')->with($this->stringContains('Score host unavailable'));
+        $logger->expects($this->once())->method('error')->with($this->logicalAnd(
+            $this->stringContains(substr(self::runRef(2), 3)),
+            $this->stringContains($permanent ? 'Unknown user.' : 'Score host unavailable'),
+        ));
         $this->container['logger'] = $logger;
         $mirror = new LanPartyMirror($this->container);
 
         $mirror->backfill();
 
+        if ($permanent) {
+            $this->assertSame(array_map(self::runRef(...), [1, 2, 3]), $calls);
+            $this->assertSame('done', $this->backfillState());
+
+            $mirror->backfill();
+
+            $this->assertCount(3, $calls);
+            return;
+        }
         $this->assertSame([self::runRef(1), self::runRef(2)], $calls);
-        $this->assertNotContains($this->backfillState(), ['', 'done']);
+        $this->assertSame(self::NOW.':'.substr(self::runRef(1), 3), $this->backfillState());
 
         $fail = false;
         $mirror->backfill();
 
         $this->assertSame(array_map(self::runRef(...), [1, 2, 2, 3]), $calls);
+        $this->assertSame('done', $this->backfillState());
+    }
+
+    public static function malformedCursors(): array
+    {
+        $lastRun = substr(self::runRef(2), 3);
+        return [
+            'missing separator' => [(string) (self::NOW + 1)],
+            'invalid timestamp' => [(self::NOW + 1).'oops:'.$lastRun],
+            'invalid run id' => [self::NOW.':invalid'],
+        ];
+    }
+
+    // D9. Kills accepting a malformed cursor and skipping historical scores.
+    /** @dataProvider malformedCursors */
+    public function testBackfillRestartsAfterMalformedCursor(string $cursor): void
+    {
+        $this->seedScore(1, self::NOW, $this->userId);
+        $this->seedScore(2, self::NOW, $this->userId);
+        $this->container['configModel']->save([self::BACKFILL => $cursor]);
+        $calls = [];
+        $this->installRecorder(static function (string $game, int $userId, int $score, array $opts) use (&$calls): void {
+            $calls[] = $opts['run_ref'];
+        });
+
+        (new LanPartyMirror($this->container))->backfill();
+
+        $this->assertSame([self::runRef(1), self::runRef(2)], $calls);
         $this->assertSame('done', $this->backfillState());
     }
 

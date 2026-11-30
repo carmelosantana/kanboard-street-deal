@@ -270,6 +270,39 @@ final class LanPartyMirrorTest extends Base
         $this->assertSame('', $this->backfillState());
     }
 
+    public static function unavailableRegistries(): array
+    {
+        return ['missing registry' => [false], 'unknown game' => [true]];
+    }
+
+    // D9. Kills calling record or marking the backfill done before Street Deal is registered.
+    /** @dataProvider unavailableRegistries */
+    public function testBackfillWaitsForGameRegistration(bool $hasRegistry): void
+    {
+        $this->seedScore(1, self::NOW, $this->userId);
+        $calls = [];
+        $this->installRecorder(static function (string $game, int $userId, int $score, array $opts) use (&$calls): void {
+            $calls[] = $opts['run_ref'];
+        });
+        if ($hasRegistry) {
+            $this->installRegistry(false);
+        } else {
+            unset($this->container['gameRegistry']);
+        }
+        $mirror = new LanPartyMirror($this->container);
+
+        $mirror->backfill();
+
+        $this->assertSame([], $calls);
+        $this->assertFalse($this->container['configModel']->exists(self::BACKFILL));
+
+        $this->installRegistry();
+        $mirror->backfill();
+
+        $this->assertSame([self::runRef(1)], $calls);
+        $this->assertSame('done', $this->backfillState());
+    }
+
     // D9. Kills replacing a cursor advanced by another request with this request's older progress.
     public function testBackfillKeepsConcurrentCompletion(): void
     {
@@ -311,6 +344,7 @@ final class LanPartyMirrorTest extends Base
 
     private function installRecorder(Closure $onRecord): void
     {
+        $this->installRegistry();
         $this->container['lanpartyScores'] = new class ($onRecord) {
             public function __construct(private readonly Closure $onRecord)
             {
@@ -319,6 +353,20 @@ final class LanPartyMirrorTest extends Base
             public function record(string $game, int $userId, int $score, array $opts): void
             {
                 ($this->onRecord)($game, $userId, $score, $opts);
+            }
+        };
+    }
+
+    private function installRegistry(bool $registered = true): void
+    {
+        $this->container['gameRegistry'] = new class ($registered) {
+            public function __construct(private readonly bool $registered)
+            {
+            }
+
+            public function get(string $slug): ?array
+            {
+                return $this->registered && $slug === 'streetdeal' ? ['slug' => $slug] : null;
             }
         };
     }

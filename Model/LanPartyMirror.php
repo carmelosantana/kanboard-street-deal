@@ -39,7 +39,8 @@ final class LanPartyMirror extends Base
 
     public function backfill(): void
     {
-        if (!isset($this->container['lanpartyScores'])) {
+        if (!isset($this->container['lanpartyScores'], $this->container['gameRegistry'])
+            || $this->container['gameRegistry']->get('streetdeal') === null) {
             return;
         }
 

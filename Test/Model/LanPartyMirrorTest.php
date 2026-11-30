@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 require_once 'tests/units/Base.php';
 
+use Kanboard\Core\Http\Response;
+use Kanboard\Core\Plugin\Loader;
 use Kanboard\Model\UserModel;
+use Kanboard\Plugin\StreetDeal\Controller\StreetDealDeskController;
+use Kanboard\Plugin\StreetDeal\Model\LanPartyMirror;
 use Kanboard\Plugin\StreetDeal\Model\RunModel;
 use Kanboard\Plugin\StreetDeal\Schema;
 use Kanboard\Plugin\StreetDeal\Test\ReleasesConnection;
@@ -17,6 +21,7 @@ final class LanPartyMirrorTest extends Base
 
     private const NOW = 1_800_000_000;
     private const REQUEST = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    private const BACKFILL = 'streetdeal_lanparty_backfill';
 
     private PDO $pdo;
     private RunModel $runs;
@@ -101,6 +106,146 @@ final class LanPartyMirrorTest extends Base
         $this->assertSame(15_000, $response['netWorth']);
         $this->assertSame($response['netWorth'], $this->localScore($runId));
         $this->assertSame($response, $this->finish($runId));
+    }
+
+    // D9. Kills dropping the Desk trigger, running it before rendering, ignoring the batch limit or timestamp tie-break,
+    // filtering disabled users, losing score fields, or never setting and honoring done.
+    public function testDeskBackfillsOneBatchPerLoadAndStopsWhenDone(): void
+    {
+        $users = new UserModel($this->container);
+        $disabledId = $users->create(['username' => 'disabled', 'is_active' => 0]);
+        $this->assertSame(0, (int) $users->getById($disabledId)['is_active']);
+        for ($index = 502; $index >= 1; --$index) {
+            // Run 1 is newest, and the batch boundary splits runs with the same timestamp.
+            $this->seedScore($index, $index === 1 ? self::NOW + 1 : self::NOW, $index === 2 ? $disabledId : $this->userId);
+        }
+        $this->pdo->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, true);
+
+        $rendered = 0;
+        $calls = [];
+        $this->installRecorder(function (...$args) use (&$calls, &$rendered): void {
+            $this->assertGreaterThan(0, $rendered);
+            $calls[] = $args;
+        });
+        (new Loader($this->container))->initializePlugin('StreetDeal');
+        $this->container['userSession']->initialize($this->container['userModel']->getById($this->userId));
+        $response = $this->createMock(Response::class);
+        $response->expects($this->exactly(3))->method('html')->willReturnCallback(static function () use (&$rendered): void {
+            ++$rendered;
+        });
+        $this->container['response'] = $response;
+        $desk = new StreetDealDeskController($this->container);
+
+        $desk->index();
+
+        $this->assertCount(500, $calls);
+        $this->assertSame(array_map(self::runRef(...), range(2, 501)), array_column(array_column($calls, 3), 'run_ref'));
+        $this->assertSame(['streetdeal', $disabledId, 2, [
+            'mode' => 'fair',
+            'season' => 'city-1',
+            'run_ref' => self::runRef(2),
+            'bots' => true,
+            'finished_at' => self::NOW,
+        ]], $calls[0]);
+        $this->assertNotContains($this->backfillState(), ['', 'done']);
+
+        $desk->index();
+
+        $this->assertCount(502, $calls);
+        $this->assertSame(self::runRef(502), $calls[500][3]['run_ref']);
+        $this->assertSame(['streetdeal', $this->userId, 1, [
+            'mode' => 'fair',
+            'season' => 'city-1',
+            'run_ref' => self::runRef(1),
+            'bots' => false,
+            'finished_at' => self::NOW + 1,
+        ]], $calls[501]);
+        $this->assertSame('done', $this->backfillState());
+
+        $desk->index();
+
+        $this->assertCount(502, $calls);
+    }
+
+    // D9. Kills advancing the cursor before record() succeeds or continuing past a failure.
+    public function testBackfillStopsOnFailureAndRetriesTheFailedRow(): void
+    {
+        foreach (range(1, 3) as $index) {
+            $this->seedScore($index, self::NOW, $this->userId);
+        }
+
+        $fail = true;
+        $calls = [];
+        $this->installRecorder(static function (string $game, int $userId, int $score, array $opts) use (&$calls, &$fail): void {
+            $calls[] = $opts['run_ref'];
+            if ($score === 2 && $fail) {
+                throw new RuntimeException('Score host unavailable');
+            }
+        });
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('error')->with($this->stringContains('Score host unavailable'));
+        $this->container['logger'] = $logger;
+        $mirror = new LanPartyMirror($this->container);
+
+        $mirror->backfill();
+
+        $this->assertSame([self::runRef(1), self::runRef(2)], $calls);
+        $this->assertNotContains($this->backfillState(), ['', 'done']);
+
+        $fail = false;
+        $mirror->backfill();
+
+        $this->assertSame(array_map(self::runRef(...), [1, 2, 2, 3]), $calls);
+        $this->assertSame('done', $this->backfillState());
+    }
+
+    // D9. Kills marking older scores done before a host is installed.
+    public function testBackfillDoesNotSetACursorWithoutAHost(): void
+    {
+        $this->seedScore(1, self::NOW, $this->userId);
+
+        (new LanPartyMirror($this->container))->backfill();
+
+        $this->assertSame('', $this->backfillState());
+    }
+
+    // D9. Kills replacing a cursor advanced by another request with this request's older progress.
+    public function testBackfillKeepsConcurrentCompletion(): void
+    {
+        foreach (range(1, 2) as $index) {
+            $this->seedScore($index, self::NOW, $this->userId);
+        }
+        $this->installRecorder(function (string $game, int $userId, int $score): void {
+            if ($score === 2) {
+                $this->container['configModel']->save([self::BACKFILL => 'done']);
+                throw new RuntimeException('Score host unavailable');
+            }
+        });
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('error')->with($this->stringContains('Score host unavailable'));
+        $this->container['logger'] = $logger;
+
+        (new LanPartyMirror($this->container))->backfill();
+
+        $this->assertSame('done', $this->backfillState());
+    }
+
+    private function seedScore(int $index, int $finishedAt, int $userId): void
+    {
+        $this->pdo->prepare('INSERT INTO streetdeal_scores
+            (run_id, user_id, name, difficulty, ruleset, score, day, finished_at, is_bot, is_admin)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([substr(self::runRef($index), 3), $userId, 'player', 'fair', 'city-1', $index, 30, $finishedAt, (int) ($index === 2), 0]);
+    }
+
+    private static function runRef(int $index): string
+    {
+        return sprintf('sd-%032x', $index);
+    }
+
+    private function backfillState(): string
+    {
+        return $this->container['configModel']->getOption(self::BACKFILL);
     }
 
     private function installRecorder(Closure $onRecord): void

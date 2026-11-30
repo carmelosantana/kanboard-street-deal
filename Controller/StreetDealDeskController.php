@@ -7,6 +7,8 @@ namespace Kanboard\Plugin\StreetDeal\Controller;
 use Kanboard\Controller\BaseController;
 use Kanboard\Core\Controller\AccessForbiddenException;
 use Kanboard\Plugin\StreetDeal\Engine\Pack;
+use Kanboard\Plugin\StreetDeal\Model\LanPartyMirror;
+use Throwable;
 
 final class StreetDealDeskController extends BaseController
 {
@@ -35,5 +37,11 @@ final class StreetDealDeskController extends BaseController
                 'debtRate' => $pack->debtRate,
             ],
         ]));
+
+        try {
+            (new LanPartyMirror($this->container))->backfill();
+        } catch (Throwable $e) {
+            $this->logger->error('StreetDeal: LAN Party backfill failed: '.$e->getMessage());
+        }
     }
 }

@@ -17,13 +17,7 @@ class Plugin extends Base
         // Kanboard's plugin loader migrates Schema/ before calling initialize().
         $this->container['streetDealRateLimiter'] = static fn ($container) => new RateLimiter($container);
         $this->container['streetDealAgentFilter'] = static fn ($container) => new AgentFilter($container);
-        // LAN Party 0.4.0 introduced scoring for launch-out games.
-        if (isset($this->container['lanpartyScores'])) {
-            $this->container['lanpartyGames'] = array_merge(
-                $this->container['lanpartyGames'] ?? [],
-                [['plugin' => 'StreetDeal', 'path' => __DIR__.'/Games/streetdeal']],
-            );
-        }
+        $this->registerLanPartyGame();
         // D16. Kanboard fires no event on disable, so swap the stock user model for one that forfeits open runs
         // at once. Another plugin's user model, or one already resolved, is kept; the lazy sweep still covers it.
         if (!isset($this->container['streetDealForfeitsOnDisable'])) {
@@ -47,6 +41,27 @@ class Plugin extends Base
             ->addRoute('street-deal/run/state', 'StreetDealRunController', 'state', 'StreetDeal')
             ->addRoute('street-deal/run/act', 'StreetDealRunController', 'act', 'StreetDeal')
             ->addRoute('street-deal/scores', 'StreetDealScoreController', 'board', 'StreetDeal');
+    }
+
+    public function onStartup(): void
+    {
+        // Kanboard can initialize Street Deal before LAN Party.
+        $this->registerLanPartyGame();
+    }
+
+    private function registerLanPartyGame(): void
+    {
+        // LAN Party 0.4.0 introduced scoring for launch-out games.
+        if (!isset($this->container['lanpartyScores'])) {
+            return;
+        }
+
+        $entry = ['plugin' => 'StreetDeal', 'path' => __DIR__.'/Games/streetdeal'];
+        $games = $this->container['lanpartyGames'] ?? [];
+        if (!in_array($entry, $games, true)) {
+            $games[] = $entry;
+            $this->container['lanpartyGames'] = $games;
+        }
     }
 
     public function getPluginName(): string

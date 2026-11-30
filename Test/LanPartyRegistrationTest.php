@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 require_once 'tests/units/Base.php';
 
+use Kanboard\Core\Plugin\Loader;
 use Kanboard\Plugin\LanParty\Model\GameRegistry;
 use Kanboard\Plugin\LanParty\Model\ManifestValidator;
 use Kanboard\Plugin\StreetDeal\Engine\Difficulty;
 use Kanboard\Plugin\StreetDeal\Engine\Pack;
 use Kanboard\Plugin\StreetDeal\Plugin;
 use KanboardTests\units\Base;
+use Symfony\Contracts\EventDispatcher\Event;
 
 final class LanPartyRegistrationTest extends Base
 {
@@ -77,6 +79,21 @@ final class LanPartyRegistrationTest extends Base
         (new Plugin($this->container))->initialize();
 
         $this->assertSame([$other], $this->container['lanpartyGames']);
+    }
+
+    // D9. Kills relying on plugin directory order or appending on every bootstrap.
+    public function testBootstrapRegistersWhenLanPartyLoadsAfterStreetDeal(): void
+    {
+        (new Loader($this->container))->initializePlugin('StreetDeal');
+        $this->assertFalse(isset($this->container['lanpartyGames']));
+        $this->container['lanpartyScores'] = new stdClass();
+
+        $this->dispatcher->dispatch(new Event(), 'app.bootstrap');
+        $this->dispatcher->dispatch(new Event(), 'app.bootstrap');
+
+        $this->assertSame([
+            ['plugin' => 'StreetDeal', 'path' => dirname(__DIR__).'/Games/streetdeal'],
+        ], $this->container['lanpartyGames'] ?? []);
     }
 
     // D9. Kills a manifest or folder the real launcher would reject.

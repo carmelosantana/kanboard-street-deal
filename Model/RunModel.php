@@ -275,7 +275,8 @@ final class RunModel extends Base
                     $runId, $version, $now - self::IDLE_SECONDS,
                 ],
             );
-            if ($updated->rowCount() === 1) {
+            $applied = $updated->rowCount() === 1;
+            if ($applied) {
                 $this->execute(
                     'INSERT INTO streetdeal_requests (run_id, request_id, response, created_at) VALUES (?, ?, ?, ?)',
                     [$runId, $requestId, json_encode($request + ['response' => $response], JSON_THROW_ON_ERROR), $now],
@@ -284,12 +285,19 @@ final class RunModel extends Base
                     $this->recordScore($runId, $state);
                 }
                 $this->db->closeTransaction();
-                return $response;
+            } else {
+                $this->db->cancelTransaction();
             }
-            $this->db->cancelTransaction();
         } catch (Throwable $e) {
             $this->db->cancelTransaction();
             throw $e;
+        }
+
+        if ($applied) {
+            if ($state->status === 'finished') {
+                (new LanPartyMirror($this->container))->mirror($runId);
+            }
+            return $response;
         }
 
         if ((int) $row['updated_at'] < $now - self::IDLE_SECONDS) {

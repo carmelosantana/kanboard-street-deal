@@ -8,7 +8,6 @@ use Kanboard\Controller\BaseController;
 use Kanboard\Core\Controller\AccessForbiddenException;
 use Kanboard\Plugin\StreetDeal\Engine\Pack;
 use Kanboard\Plugin\StreetDeal\Model\LanPartyMirror;
-use Throwable;
 
 final class StreetDealDeskController extends BaseController
 {
@@ -27,6 +26,7 @@ final class StreetDealDeskController extends BaseController
         $pack = Pack::load('city');
         $this->response->html($this->helper->layout->app('StreetDeal:desk/index', [
             'title' => 'Street Deal',
+            'lanPartyPending' => $this->userSession->isAdmin() ? (new LanPartyMirror($this->container))->pendingCount() : 0,
             'csrfToken' => $this->token->getReusableCSRFToken(),
             'city' => [
                 'days' => $pack->days,
@@ -37,11 +37,5 @@ final class StreetDealDeskController extends BaseController
                 'debtRate' => $pack->debtRate,
             ],
         ]));
-
-        try {
-            (new LanPartyMirror($this->container))->backfill();
-        } catch (Throwable $e) {
-            $this->logger->error('StreetDeal: LAN Party backfill failed: '.$e->getMessage());
-        }
     }
 }

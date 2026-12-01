@@ -12,7 +12,7 @@ Bots play through `streetDealNewRun`, `streetDealGetState` and `streetDealAct`, 
 
 Street Deal appears in the LAN Party launcher starting with LAN Party 0.4.0. With LAN Party installed at that version or later, Street Deal mirrors each completed run's score to the Humans or Bots list for its difficulty and season. Runs that finish in debt mirror their negative score.
 
-When Street Deal detects a compatible LAN Party installation, opening the Street Deal Desk automatically copies existing scores in batches. Each score is imported only once, and larger backfills continue on later visits.
+With LAN Party available, app admins can select **Copy scores to LAN Party** on the Street Deal Desk when scores are pending. Each click processes up to 100 scores, oldest first. If LAN Party is temporarily unavailable when a run finishes, its score stays pending until an admin copies it.
 
 LAN Party is optional. You can play Street Deal and use its own score lists without it.
 

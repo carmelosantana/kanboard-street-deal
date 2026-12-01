@@ -7,104 +7,124 @@ namespace Kanboard\Plugin\StreetDeal\Model;
 use Kanboard\Core\Base;
 use Kanboard\Plugin\LanParty\Model\ScoreRejected;
 use PDO;
-use PDOException;
+use PDOStatement;
 use Throwable;
 
 final class LanPartyMirror extends Base
 {
-    private const BACKFILL = 'streetdeal_lanparty_backfill';
-    private const BATCH_SIZE = 500;
+    private const BATCH_SIZE = 100;
+    private const CLAIM_TTL = 600;
+    private const PENDING = "(lanparty_state IS NULL OR (lanparty_state = 'claimed' AND lanparty_claimed_at < ?))";
+    private const SCORE_FIELDS = 'run_id, user_id, score, difficulty, ruleset, is_bot, finished_at';
 
     public function mirror(string $runId): void
     {
-        if (!isset($this->container['lanpartyScores'])) {
-            return;
-        }
-
         try {
-            $statement = $this->db->getConnection()->prepare(
-                'SELECT user_id, score, difficulty, ruleset, is_bot, finished_at FROM streetdeal_scores WHERE run_id = ?',
-            );
-            $statement->execute([$runId]);
-            $score = $statement->fetch(PDO::FETCH_ASSOC);
-            if ($score === false) {
+            if (!$this->isRegistered()) {
                 return;
             }
 
-            $this->record($runId, $score);
+            $score = $this->query('SELECT '.self::SCORE_FIELDS.' FROM streetdeal_scores WHERE run_id = ?', [$runId])
+                ->fetch(PDO::FETCH_ASSOC);
+            if ($score !== false) {
+                $this->copyScore($score);
+            }
         } catch (Throwable $e) {
-            $this->logger->error('StreetDeal: LAN Party score mirror failed for run '.$runId.': '.$e->getMessage());
+            $this->logFailure($runId, $e);
         }
     }
 
-    public function backfill(): void
+    public function pendingCount(): int
     {
-        if (!isset($this->container['lanpartyScores'], $this->container['gameRegistry'])
-            || $this->container['gameRegistry']->get('streetdeal') === null) {
-            return;
-        }
-
-        $cursor = $this->db->table('settings')->eq('option', self::BACKFILL)->findOneColumn('value');
-        if ($cursor === 'done') {
-            return;
-        }
-
-        $where = '';
-        $params = [];
-        if ($cursor !== false && preg_match('/\A([0-9]+):([a-f0-9]{32})\z/', $cursor, $parts) === 1) {
-            [, $finishedAt, $runId] = $parts;
-            $where = ' WHERE (finished_at > ? OR (finished_at = ? AND run_id > ?))';
-            $params = [(int) $finishedAt, (int) $finishedAt, $runId];
-        }
-
-        $pdo = $this->db->getConnection();
-        $batch = $pdo->prepare('SELECT run_id, user_id, score, difficulty, ruleset, is_bot, finished_at FROM streetdeal_scores'
-            .$where.' ORDER BY finished_at, run_id LIMIT '.(self::BATCH_SIZE + 1));
-        $batch->execute($params);
-        $scores = $batch->fetchAll(PDO::FETCH_ASSOC);
-        $hasMore = count($scores) > self::BATCH_SIZE;
-        $nextCursor = $cursor;
-        foreach (array_slice($scores, 0, self::BATCH_SIZE) as $score) {
-            $runId = $score['run_id'];
-            try {
-                $this->record($runId, $score);
-            } catch (Throwable $e) {
-                $this->logger->error('StreetDeal: LAN Party backfill failed for run '.$runId.': '.$e->getMessage());
-                if (!$e instanceof ScoreRejected) {
-                    $hasMore = true;
-                    break;
-                }
-            }
-            $nextCursor = $score['finished_at'].':'.$runId;
-        }
-
-        $nextCursor = $hasMore ? $nextCursor : 'done';
-        if ($nextCursor !== $cursor) {
-            $this->saveBackfillCursor($pdo, $cursor, $nextCursor);
-        }
+        return $this->isRegistered() ? $this->countPending() : 0;
     }
 
-    private function saveBackfillCursor(PDO $pdo, string|false $cursor, string $nextCursor): void
+    /** @return array{copied: int, skipped: int, left: int} */
+    public function backfill(): array
     {
-        // Concurrent batches can replay the same run references. Only update the cursor we read.
-        $changedOn = time();
-        $changedBy = $this->userSession->getId();
-        $option = $this->db->escapeIdentifier('option');
-        $value = $this->db->escapeIdentifier('value');
-        if ($cursor !== false) {
-            $statement = $pdo->prepare("UPDATE settings SET $value = ?, changed_on = ?, changed_by = ? WHERE $option = ? AND $value = ?");
-            $statement->execute([$nextCursor, $changedOn, $changedBy, self::BACKFILL, $cursor]);
-        } else {
-            $statement = $pdo->prepare("INSERT INTO settings ($value, changed_on, changed_by, $option) VALUES (?, ?, ?, ?)");
-            try {
-                $statement->execute([$nextCursor, $changedOn, $changedBy, self::BACKFILL]);
-            } catch (PDOException $e) {
-                if (!str_starts_with((string) $e->getCode(), '23') || !$this->configModel->exists(self::BACKFILL)) {
-                    throw $e;
-                }
-            }
+        $result = ['copied' => 0, 'skipped' => 0, 'left' => 0];
+        if (!$this->isRegistered()) {
+            return $result;
         }
-        $this->memoryCache->remove('proxy:'.get_class($this->configModel).':getAll');
+
+        $scores = $this->query(
+            'SELECT '.self::SCORE_FIELDS.' FROM streetdeal_scores WHERE '.self::PENDING
+            .' ORDER BY finished_at, run_id LIMIT '.self::BATCH_SIZE,
+            [time() - self::CLAIM_TTL],
+        )->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($scores as $score) {
+            $state = $this->copyScore($score);
+            if ($state === null) {
+                break;
+            }
+            ++$result[$state === 'done' ? 'copied' : 'skipped'];
+        }
+        $result['left'] = $this->countPending();
+
+        return $result;
+    }
+
+    private function isRegistered(): bool
+    {
+        return isset($this->container['lanpartyScores'], $this->container['gameRegistry'])
+            && $this->container['gameRegistry']->get('streetdeal') !== null;
+    }
+
+    private function countPending(): int
+    {
+        return (int) $this->query(
+            'SELECT COUNT(*) FROM streetdeal_scores WHERE '.self::PENDING,
+            [time() - self::CLAIM_TTL],
+        )->fetchColumn();
+    }
+
+    private function copyScore(array $score): ?string
+    {
+        $runId = $score['run_id'];
+        $now = time();
+        $claim = $this->query(
+            "UPDATE streetdeal_scores SET lanparty_state = 'claimed', lanparty_claimed_at = ?
+             WHERE run_id = ? AND ".self::PENDING,
+            [$now, $runId, $now - self::CLAIM_TTL],
+        );
+        if ($claim->rowCount() !== 1) {
+            return 'skipped';
+        }
+
+        $error = null;
+        try {
+            // The score service starts its own transaction. The claim is already committed.
+            $this->record($runId, $score);
+            $state = 'done';
+        } catch (Throwable $e) {
+            $error = $e;
+            $state = $e instanceof ScoreRejected ? 'refused' : null;
+        }
+
+        // A worker resuming after its claim expired must leave a newer claim alone.
+        $this->query(
+            "UPDATE streetdeal_scores SET lanparty_state = ?, lanparty_claimed_at = NULL
+             WHERE run_id = ? AND lanparty_state = 'claimed' AND lanparty_claimed_at = ?",
+            [$state, $runId, $now],
+        );
+        if ($error !== null) {
+            $this->logFailure($runId, $error);
+        }
+
+        return $state;
+    }
+
+    private function query(string $sql, array $params): PDOStatement
+    {
+        $statement = $this->db->getConnection()->prepare($sql);
+        $statement->execute($params);
+
+        return $statement;
+    }
+
+    private function logFailure(string $runId, Throwable $error): void
+    {
+        $this->logger->error('StreetDeal: LAN Party score mirror failed for run '.$runId.': '.$error->getMessage());
     }
 
     private function record(string $runId, array $score): void

@@ -6,6 +6,14 @@ $plugin = ['plugin' => 'StreetDeal'];
 <link rel="stylesheet" href="<?= $assets ?>/css/streetdeal.css">
 <script type="module" src="<?= $assets ?>/js/streetdeal.js"></script>
 
+<?php if (!empty($lanPartyPending)): ?>
+    <form method="post" action="<?= $this->url->href('StreetDealLanPartyController', 'backfill', $plugin) ?>">
+        <input type="hidden" name="csrf_token" value="<?= $this->text->e($csrfToken) ?>">
+        <span>Pending scores: <?= $this->text->e($lanPartyPending) ?></span>
+        <button type="submit">Copy scores to LAN Party</button>
+    </form>
+<?php endif ?>
+
 <div id="street-deal" class="rk" data-theme="<?= $this->text->e($this->user->getTheme()) ?>"
      data-csrf-token="<?= $this->text->e($csrfToken) ?>"
      data-city="<?= $this->text->e(json_encode($city, JSON_THROW_ON_ERROR)) ?>"

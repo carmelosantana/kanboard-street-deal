@@ -22,6 +22,7 @@ final class RoutesTest extends Base
             'street-deal/run/act' => ['StreetDealRunController', 'act'],
             'street-deal/run/new' => ['StreetDealRunController', 'create'],
             'street-deal/run/state' => ['StreetDealRunController', 'state'],
+            'street-deal/lanparty/backfill' => ['StreetDealLanPartyController', 'backfill'],
             'street-deal/scores' => ['StreetDealScoreController', 'board'],
             'street-deal' => ['StreetDealDeskController', 'index'],
         ] as $path => [$controller, $action]) {
@@ -32,6 +33,6 @@ final class RoutesTest extends Base
             );
         }
 
-        $this->assertSame(1, (new SchemaHandler($this->container))->getSchemaVersion('StreetDeal'));
+        $this->assertSame(2, (new SchemaHandler($this->container))->getSchemaVersion('StreetDeal'));
     }
 }

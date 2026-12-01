@@ -2,7 +2,7 @@
 
 namespace Kanboard\Plugin\StreetDeal\Schema;
 
-const VERSION = 1;
+const VERSION = 2;
 
 function version_1($pdo)
 {
@@ -48,4 +48,12 @@ function version_1($pdo)
         KEY streetdeal_requests_created (created_at),
         FOREIGN KEY(run_id) REFERENCES streetdeal_runs(id) ON DELETE CASCADE
     ) ENGINE=InnoDB CHARSET=utf8mb4');
+}
+
+function version_2($pdo)
+{
+    $pdo->exec('ALTER TABLE streetdeal_scores ADD COLUMN lanparty_state VARCHAR(8) NULL');
+    $pdo->exec('ALTER TABLE streetdeal_scores ADD COLUMN lanparty_claimed_at BIGINT NULL');
+    $pdo->exec('CREATE INDEX streetdeal_scores_lanparty_state ON streetdeal_scores (lanparty_state)');
+    $pdo->exec("DELETE FROM settings WHERE `option` = 'streetdeal_lanparty_backfill'");
 }

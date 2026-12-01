@@ -40,6 +40,7 @@ class Plugin extends Base
             ->addRoute('street-deal/run/new', 'StreetDealRunController', 'create', 'StreetDeal')
             ->addRoute('street-deal/run/state', 'StreetDealRunController', 'state', 'StreetDeal')
             ->addRoute('street-deal/run/act', 'StreetDealRunController', 'act', 'StreetDeal')
+            ->addRoute('street-deal/lanparty/backfill', 'StreetDealLanPartyController', 'backfill', 'StreetDeal')
             ->addRoute('street-deal/scores', 'StreetDealScoreController', 'board', 'StreetDeal');
     }
 

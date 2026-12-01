@@ -2,6 +2,7 @@
 
 require_once 'tests/units/Base.php';
 
+use Kanboard\Core\Plugin\SchemaHandler;
 use Kanboard\Model\UserModel;
 use Kanboard\Plugin\StreetDeal\Schema;
 use KanboardTests\units\Base;
@@ -31,7 +32,6 @@ class SchemaTest extends Base
     // D16. Kills removing either ON DELETE CASCADE or linking scores to the user or run with a foreign key.
     public function testVersionOneCreatesTablesAndKeepsScoresAfterUserDeletion(): void
     {
-        $this->assertSame(1, Schema\VERSION);
         $this->insertRun(self::RUN_ID);
         $this->insertScore();
         $this->pdo->prepare(
@@ -47,6 +47,27 @@ class SchemaTest extends Base
         $this->assertSame(3_000_000_000, (int) $score['score']);
     }
 
+    // D9. Kills carrying the old done flag forward or assigning a terminal state to existing rows.
+    public function testVersionTwoMigratesExistingScoresAndRemovesTheBackfillSetting(): void
+    {
+        $this->insertScore();
+        $this->insertScore(self::OTHER_RUN_ID);
+        $this->container['configModel']->save(['streetdeal_lanparty_backfill' => 'done', 'streetdeal_sweep_at' => '12']);
+        $schema = new SchemaHandler($this->container);
+        $schema->setSchemaVersion('StreetDeal', 1);
+
+        $schema->loadSchema('StreetDeal');
+
+        $this->assertSame(2, $schema->getSchemaVersion('StreetDeal'));
+        $this->assertSame(
+            [[null, null], [null, null]],
+            $this->pdo->query('SELECT lanparty_state, lanparty_claimed_at FROM streetdeal_scores')->fetchAll(PDO::FETCH_NUM),
+        );
+        $settings = $this->container['db']->table('settings');
+        $this->assertFalse($settings->eq('option', 'streetdeal_lanparty_backfill')->exists());
+        $this->assertTrue($this->container['db']->table('settings')->eq('option', 'streetdeal_sweep_at')->exists());
+    }
+
     // C9/C13. Kills removing a maintenance or leaderboard index or changing its column order.
     public function testSqliteIndexesCoverMaintenanceAndLeaderboardQueries(): void
     {
@@ -54,10 +75,11 @@ class SchemaTest extends Base
             $this->markTestSkipped('Uses SQLite index introspection');
         }
 
+        Schema\version_2($this->pdo);
         foreach ([
             'streetdeal_runs' => [['status', 'updated_at'], ['user_id', 'status', 'difficulty']],
             'streetdeal_requests' => [['created_at']],
-            'streetdeal_scores' => [['difficulty', 'ruleset', 'is_bot', 'score']],
+            'streetdeal_scores' => [['difficulty', 'ruleset', 'is_bot', 'score'], ['lanparty_state']],
         ] as $table => $expected) {
             $indexes = [];
             foreach ($this->pdo->query("PRAGMA index_list($table)")->fetchAll(PDO::FETCH_ASSOC) as $index) {
@@ -109,14 +131,14 @@ class SchemaTest extends Base
         ]);
     }
 
-    private function insertScore(): void
+    private function insertScore(string $runId = self::RUN_ID): void
     {
         $this->pdo->prepare(
             'INSERT INTO streetdeal_scores
                 (run_id, user_id, name, difficulty, ruleset, score, day, finished_at, is_bot, is_admin)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
-            self::RUN_ID, $this->userId, 'Player at finish', 'classic', 'city-1', 3_000_000_000,
+            $runId, $this->userId, 'Player at finish', 'classic', 'city-1', 3_000_000_000,
             30, self::NOW, 0, 0,
         ]);
     }

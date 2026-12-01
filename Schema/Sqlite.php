@@ -2,7 +2,7 @@
 
 namespace Kanboard\Plugin\StreetDeal\Schema;
 
-const VERSION = 1;
+const VERSION = 2;
 
 function version_1($pdo)
 {
@@ -51,4 +51,12 @@ function version_1($pdo)
     $pdo->exec('CREATE INDEX IF NOT EXISTS streetdeal_requests_created ON streetdeal_requests (created_at)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS streetdeal_scores_leaderboard
         ON streetdeal_scores (difficulty, ruleset, is_bot, score)');
+}
+
+function version_2($pdo)
+{
+    $pdo->exec('ALTER TABLE streetdeal_scores ADD COLUMN lanparty_state VARCHAR(8) NULL');
+    $pdo->exec('ALTER TABLE streetdeal_scores ADD COLUMN lanparty_claimed_at BIGINT NULL');
+    $pdo->exec('CREATE INDEX streetdeal_scores_lanparty_state ON streetdeal_scores (lanparty_state)');
+    $pdo->exec("DELETE FROM settings WHERE \"option\" = 'streetdeal_lanparty_backfill'");
 }

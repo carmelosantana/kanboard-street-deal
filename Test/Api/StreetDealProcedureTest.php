@@ -27,7 +27,7 @@ final class StreetDealProcedureTest extends EndpointHarness
             ->execute([time() - 8 * 86400, $this->other]);
 
         $this->assertSame('conflict', $this->rpc('streetDealAct', $this->move($played))['error']['message']);
-        $state = $this->result('streetDealGetState', ['run' => $viewed['run']]);
+        $state = $this->procedureResult('streetDealGetState', ['run' => $viewed['run']]);
         $this->assertSame('forfeit', $state['status']);
         $this->assertSame([], $state['legal']);
         $this->assertSame($viewed['version'] + 1, $state['version']);
@@ -90,7 +90,7 @@ final class StreetDealProcedureTest extends EndpointHarness
     // C14. Kills letting unexpected rejection messages fall through the match or reach the log.
     public function testApiUnknownRejectionUsesTheGenericErrorAndAuditLine(): void
     {
-        $this->result('streetDealNewRun', ['difficulty' => 'classic']);
+        $this->procedureResult('streetDealNewRun', ['difficulty' => 'classic']);
         [$row] = $this->runRows();
         // Replace the limiter service already resolved by the first RPC call.
         unset($this->container['streetDealRateLimiter']);
@@ -124,7 +124,7 @@ final class StreetDealProcedureTest extends EndpointHarness
         }
         $this->assertSame([], $this->runRows());
 
-        $run = $this->result('streetDealNewRun', ['difficulty' => 'classic']);
+        $run = $this->procedureResult('streetDealNewRun', ['difficulty' => 'classic']);
         [$row] = $this->runRows();
         $this->assertSame($this->other, (int) $row['user_id']);
         $this->assertSame(1, (int) $row['is_bot']);
@@ -134,9 +134,9 @@ final class StreetDealProcedureTest extends EndpointHarness
         $state['pending'] = ['type' => 'coat', 'cost' => 400, 'capacity' => 20];
         $this->pdo->prepare('UPDATE streetdeal_runs SET state = ? WHERE id = ?')
             ->execute([json_encode($state, JSON_THROW_ON_ERROR), $run['run']]);
-        $finished = $this->result('streetDealAct', $this->move($run, ['t' => 'answer', 'v' => 'no']));
+        $finished = $this->procedureResult('streetDealAct', $this->move($run, ['t' => 'answer', 'v' => 'no']));
         $this->assertSame('finished', $finished['status']);
-        $this->assertSame($finished, $this->result('streetDealGetState', ['run' => $run['run']]));
+        $this->assertSame($finished, $this->procedureResult('streetDealGetState', ['run' => $run['run']]));
 
         $scores = new ScoreModel($this->container);
         $this->assertSame(['other'], array_column($scores->top('classic', 'city-1', 'bots'), 'name'));
@@ -147,20 +147,20 @@ final class StreetDealProcedureTest extends EndpointHarness
     public function testApiSharesWebProjectionAndEnforcesVersionAndIdempotency(): void
     {
         $foreign = $this->runs->create($this->player, 'classic', false);
-        $run = $this->result('streetDealNewRun', ['difficulty' => 'classic']);
+        $run = $this->procedureResult('streetDealNewRun', ['difficulty' => 'classic']);
         $this->assertSame([200, $run], $this->callEndpoint('street-deal/run/state'));
-        $this->assertSame($run, $this->result('streetDealGetState', ['run' => $run['run']]));
+        $this->assertSame($run, $this->procedureResult('streetDealGetState', ['run' => $run['run']]));
         $this->captureAudit();
         $this->assertSame('not_found', $this->rpc('streetDealGetState', ['run' => $foreign['run']])['error']['message']);
         $this->assertSame('not_found', $this->rpc('streetDealAct', $this->move($foreign))['error']['message']);
 
         $move = $this->move($run);
-        $after = $this->result('streetDealAct', $move);
+        $after = $this->procedureResult('streetDealAct', $move);
         $this->assertSame($run['version'] + 1, $after['version']);
         $this->assertSame($run['cash'] - 1, $after['cash']);
         $this->assertSame([200, $after], $this->callEndpoint('street-deal/run/state'));
         $rows = $this->runRows();
-        $this->assertSame($after, $this->result('streetDealAct', $move));
+        $this->assertSame($after, $this->procedureResult('streetDealAct', $move));
         $this->assertSame('conflict', $this->rpc('streetDealAct', $this->move($run, ['t' => 'deposit', 'n' => 2]))['error']['message']);
         $this->assertSame('conflict', $this->rpc('streetDealAct', array_replace($move, ['request_id' => str_repeat('2', 32)]))['error']['message']);
         $this->assertSame($rows, $this->runRows());
@@ -180,8 +180,8 @@ final class StreetDealProcedureTest extends EndpointHarness
         $this->assertSame('forbidden', $this->rpc('streetDealAct', $this->move($human))['error']['message']);
         $this->assertSame($before, $this->runRows());
 
-        $this->result('streetDealNewRun', ['difficulty' => 'classic']);
-        $forfeit = $this->result('streetDealGetState', ['run' => $human['run']]);
+        $this->procedureResult('streetDealNewRun', ['difficulty' => 'classic']);
+        $forfeit = $this->procedureResult('streetDealGetState', ['run' => $human['run']]);
         $this->assertSame('forfeit', $forfeit['status']);
         $this->assertSame([], $forfeit['legal']);
     }
@@ -278,7 +278,7 @@ final class StreetDealProcedureTest extends EndpointHarness
         return ['run' => $run['run'], 'version' => $run['version'], 'request_id' => self::REQUEST_ID, 'intent' => $intent];
     }
 
-    private function result(string $method, array $params): array
+    private function procedureResult(string $method, array $params): array
     {
         $response = $this->rpc($method, $params);
         $this->assertArrayHasKey('result', $response, json_encode($response, JSON_THROW_ON_ERROR));

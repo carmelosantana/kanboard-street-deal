@@ -34,6 +34,14 @@ class Plugin extends Base
         }
         $this->template->hook->attach('template:header:dropdown', 'StreetDeal:header/dropdown');
         $this->template->hook->attach('template:dashboard:sidebar', 'StreetDeal:dashboard/sidebar');
+        // Harbor's launcher and command palette list the game from this entry.
+        $this->hook->on('kit:apps', static fn (): array => [[
+            'id' => 'streetdeal.desk',
+            'label' => 'Street Deal',
+            'icon' => 'line-chart',
+            'route' => ['StreetDealDeskController', 'index', 'plugin' => 'StreetDeal'],
+            'keywords' => ['game', 'trading'],
+        ]]);
 
         $this->route
             ->addRoute('street-deal', 'StreetDealDeskController', 'index', 'StreetDeal')
@@ -77,7 +85,7 @@ class Plugin extends Base
 
     public function getPluginVersion(): string
     {
-        return '1.1.0';
+        return '1.2.0';
     }
 
     public function getPluginAuthor(): string

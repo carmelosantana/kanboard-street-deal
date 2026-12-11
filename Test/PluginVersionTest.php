@@ -14,8 +14,8 @@ class PluginVersionTest extends Base
 
         $game = json_decode(file_get_contents(__DIR__ . '/../Games/streetdeal/game.json'), true, 512, JSON_THROW_ON_ERROR);
 
-        // Mutation: leaving any version at 1.0.2 breaks the 1.1.0 release metadata.
-        $this->assertSame('1.1.0', $manifest['version']);
+        // Mutation: leaving any version at 1.0.2 breaks the 1.2.0 release metadata.
+        $this->assertSame('1.2.0', $manifest['version']);
         $this->assertSame($manifest['version'], $plugin->getPluginVersion());
         $this->assertSame($manifest['version'], $game['version']);
         $this->assertSame('StreetDeal', $plugin->getPluginName());

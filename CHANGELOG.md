@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0 — 2026-12-11
+
+- List Street Deal in Harbor's app launcher and give its menu link an icon.
+
 ## 1.1.0 — 2026-12-01
 
 - Street Deal appears in the LAN Party launcher starting with LAN Party 0.4.0 and mirrors completed runs to its Humans and Bots score lists, including negative scores from runs that finish in debt.

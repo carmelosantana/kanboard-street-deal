@@ -54,8 +54,23 @@ function version_1($pdo)
 
 function version_2($pdo)
 {
-    $pdo->exec('ALTER TABLE streetdeal_scores ADD COLUMN lanparty_state VARCHAR(8) NULL');
-    $pdo->exec('ALTER TABLE streetdeal_scores ADD COLUMN lanparty_claimed_at BIGINT NULL');
-    $pdo->exec('CREATE INDEX streetdeal_scores_lanparty_state ON streetdeal_scores (lanparty_state)');
-    $pdo->exec("DELETE FROM settings WHERE \"option\" = 'streetdeal_lanparty_backfill'");
+    $resetBackfill = !has_column($pdo, 'streetdeal_scores', 'lanparty_state');
+    if ($resetBackfill) {
+        $pdo->exec('ALTER TABLE streetdeal_scores ADD COLUMN lanparty_state VARCHAR(8) NULL');
+    }
+    if (!has_column($pdo, 'streetdeal_scores', 'lanparty_claimed_at')) {
+        $pdo->exec('ALTER TABLE streetdeal_scores ADD COLUMN lanparty_claimed_at BIGINT NULL');
+    }
+    $pdo->exec('CREATE INDEX IF NOT EXISTS streetdeal_scores_lanparty_state ON streetdeal_scores (lanparty_state)');
+    if ($resetBackfill) {
+        $pdo->exec("DELETE FROM settings WHERE \"option\" = 'streetdeal_lanparty_backfill'");
+    }
+}
+
+function has_column($pdo, string $table, string $column): bool
+{
+    $st = $pdo->prepare('SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?');
+    $st->execute([$table, $column]);
+
+    return $st->fetchColumn() !== false;
 }

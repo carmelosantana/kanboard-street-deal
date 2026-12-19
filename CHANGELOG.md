@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Replaying an upgrade no longer resets the LAN Party score backfill.
+
 ## 1.2.0 — 2026-12-11
 
 - List Street Deal in Harbor's app launcher and give its menu link an icon.

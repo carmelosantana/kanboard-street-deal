@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1 — 2026-12-19
 
 - Replaying an upgrade no longer resets the LAN Party score backfill.
 
